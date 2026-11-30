@@ -6,12 +6,16 @@ Turning the selected pictures into a montage style edited video ready to save.
 
 ## Run
 
-ES modules don't load from `file://`, so serve the folder:
+The site lives in `public/`. ES modules don't load from `file://`, so serve that folder:
 
 ```sh
-python3 -m http.server 8000
+python3 -m http.server 8000 -d public
 # open http://localhost:8000
 ```
+
+## Deploy
+
+It is a plain static site with no build step. On Cloudflare Pages: framework preset *None*, build command empty, build output directory `public`.
 
 ## Flow
 
@@ -23,8 +27,8 @@ python3 -m http.server 8000
 
 ## Files
 
-- `js/engine.js`: the motion and film-grade math, ported from the `zoom-photo-montage` skill (8 fps stepped zoom, `ln(1/s) = ln(R)·u²`, the next photo magnified R× behind the card, curves and halation). The centre inset is generalised to a per-photo anchor: the card scales about the fixed point that carries it onto the tag.
-- `js/app.js`: UI state, filmstrip, tag editor, preview player and export.
-- `vendor/`: `mp4-muxer` 5.1.3 and SortableJS 1.15.2, stored locally so the app runs offline. Only the Google Fonts need a network connection, and the page falls back to system fonts without them.
+- `public/js/engine.js`: the motion and film-grade math, ported from the `zoom-photo-montage` skill (8 fps stepped zoom, `ln(1/s) = ln(R)·u²`, the next photo magnified R× behind the card, curves and halation). The centre inset is generalised to a per-photo anchor: the card scales about the fixed point that carries it onto the tag.
+- `public/js/app.js`: UI state, filmstrip, tag editor, preview player and export.
+- `public/vendor/`: `mp4-muxer` 5.1.3 and SortableJS 1.15.2 (licences in `LICENSES.md`), stored locally so the app runs offline. Only the Google Fonts need a network connection, and the page falls back to system fonts without them.
 
 Browsers without WebCodecs fall back to recording in real time with MediaRecorder, which may produce WebM.

@@ -1,3 +1,8 @@
+/**
+ * mp4-muxer 5.1.3: https://github.com/Vanilagy/mp4-muxer
+ * Copyright (c) 2023 Vanilagy
+ * @license MIT (full text in vendor/LICENSES.md)
+ */
 var __accessCheck = (obj, member, msg) => {
   if (!member.has(obj))
     throw TypeError("Cannot " + msg);
