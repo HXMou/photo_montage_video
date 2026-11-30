@@ -1,0 +1,287 @@
+// Montage engine: a browser port of the zoom-photo-montage skill.
+// Motion: stepped at 8 fps, ln(1/scale) = ln(R) * u^ease per photo, the next photo
+// magnified R x behind the shrinking card, the previous photo nested as a 1/R inset.
+// Generalisation: the inset sits at a per-photo anchor instead of the exact centre,
+// and the zoom-out uses the fixed point that carries the card onto that anchor.
+
+// ---------------------------------------------------------------- film grade
+// (input value, offset) control points, green is the reference channel.
+const GOLD200 = {
+  r: [[0, 0], [24, 5.5], [48, 9], [72, 5], [96, 2.5], [120, 0],
+      [144, -3.5], [168, -6], [192, -7], [216, -5], [240, -2], [255, 0]],
+  g: [[0, 0], [255, 0]],
+  b: [[0, 0], [24, -5.5], [48, -10], [72, -9.5], [96, -8], [120, -9],
+      [144, -9.5], [168, -4.5], [192, -5], [216, -4], [240, -3.5], [255, -3]],
+};
+export const PRESETS = {
+  'gold200-light':  { ...GOLD200, scale: 0.65, grain: 0.6, halation: 0.6, label: 'Light' },
+  'gold200':        { ...GOLD200, scale: 1.0,  grain: 1.2, halation: 1.0, label: 'Gold 200' },
+  'gold200-strong': { ...GOLD200, scale: 2.0,  grain: 1.8, halation: 1.3, label: 'Strong' },
+};
+
+function interp(x, pts) {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+function buildLUTs(preset, strength) {
+  const k = strength * preset.scale;
+  return ['r', 'g', 'b'].map(ch => {
+    const lut = new Uint8ClampedArray(256);
+    for (let x = 0; x < 256; x++) lut[x] = Math.round(x + k * interp(x, preset[ch]));
+    return lut;
+  });
+}
+
+// Three box passes approximate a gaussian of the given sigma.
+function blurFloat(src, w, h, sigma) {
+  const r = Math.max(1, Math.round(sigma * 0.95));
+  const a = Float32Array.from(src), tmp = new Float32Array(src.length);
+  for (let pass = 0; pass < 3; pass++) { boxH(a, tmp, w, h, r); boxV(tmp, a, w, h, r); }
+  return a;
+}
+function boxH(src, dst, w, h, r) {
+  const n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    let acc = 0;
+    for (let i = -r; i <= r; i++) acc += src[o + Math.min(w - 1, Math.max(0, i))];
+    for (let x = 0; x < w; x++) {
+      dst[o + x] = acc / n;
+      acc += src[o + Math.min(w - 1, x + r + 1)] - src[o + Math.max(0, x - r)];
+    }
+  }
+}
+function boxV(src, dst, w, h, r) {
+  const n = 2 * r + 1;
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let i = -r; i <= r; i++) acc += src[Math.min(h - 1, Math.max(0, i)) * w + x];
+    for (let y = 0; y < h; y++) {
+      dst[y * w + x] = acc / n;
+      acc += src[Math.min(h - 1, y + r + 1) * w + x] - src[Math.max(0, y - r) * w + x];
+    }
+  }
+}
+
+/** Returns a canvas holding `source` downscaled to maxSide and graded (curves + halation). */
+export function gradeImage(source, { presetKey, strength, maxSide, frameWidth }) {
+  const k = Math.min(1, maxSide / Math.max(source.width, source.height));
+  const w = Math.max(1, Math.round(source.width * k)), h = Math.max(1, Math.round(source.height * k));
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, w, h);
+  const preset = PRESETS[presetKey];
+  if (!preset || strength <= 0) return cv;
+
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const [lr, lg, lb] = buildLUTs(preset, strength);
+  const amt = preset.halation * strength;
+  const core = amt > 0 ? new Float32Array(w * h) : null;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const r = lr[d[i]], g = lg[d[i + 1]], b = lb[d[i + 2]];
+    d[i] = r; d[i + 1] = g; d[i + 2] = b;
+    if (core) {
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      core[p] = Math.min(1, Math.max(0, (l - 240) / 15));
+    }
+  }
+  if (core) {
+    // Warm glow that spills outward from blown highlights, never onto the core.
+    const sigma = Math.max(1, 5 * w / frameWidth);
+    const blur = blurFloat(core, w, h, sigma);
+    const kr = 118 * amt, kg = 43 * amt;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const spill = blur[p] - core[p];
+      if (spill > 0.002) { d[i] += kr * spill; d[i + 1] += kg * spill; }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+// ---------------------------------------------------------------- grain
+let seed = 0x9e3779b9;
+function rand() { // xorshift32 -> [0,1)
+  seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+  return (seed >>> 0) / 4294967296;
+}
+/** Monochrome gaussian-ish grain, one value shared across channels. */
+export function addGrain(ctx, w, h, sigma, x = 0, y = 0) {
+  if (sigma <= 0 || w < 1 || h < 1) return;
+  const img = ctx.getImageData(x, y, w, h), d = img.data, s = 2 * sigma;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (rand() + rand() + rand() - 1.5) * s;
+    d[i] += n; d[i + 1] += n; d[i + 2] += n;
+  }
+  ctx.putImageData(img, x, y);
+}
+
+// ---------------------------------------------------------------- motion
+/** The inset rectangle (in the frame of the photo that contains it), in pixels. */
+export function insetRect(anchor, W, H, R) {
+  const w = W / R, h = H / R;
+  const cx = Math.min(W - w / 2, Math.max(w / 2, anchor.x * W));
+  const cy = Math.min(H - h / 2, Math.max(h / 2, anchor.y * H));
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+/** Draw `img` cover-cropped to the frame aspect into dest rect, clipped to the canvas. */
+export function drawCover(ctx, img, dx, dy, dw, dh, W, H) {
+  const iw = img.width, ih = img.height, a = W / H;
+  let sw, sh;
+  if (iw / ih < a) { sw = iw; sh = iw / a; } else { sh = ih; sw = ih * a; }
+  const sx = (iw - sw) / 2, sy = (ih - sh) / 2;
+  const x0 = Math.max(dx, 0), y0 = Math.max(dy, 0);
+  const x1 = Math.min(dx + dw, W), y1 = Math.min(dy + dh, H);
+  if (x1 <= x0 || y1 <= y0) return;
+  const kx = sw / dw, ky = sh / dh;
+  ctx.drawImage(img, sx + (x0 - dx) * kx, sy + (y0 - dy) * ky, (x1 - x0) * kx, (y1 - y0) * ky,
+                x0, y0, x1 - x0, y1 - y0);
+}
+
+/**
+ * Create a renderer for a sequence.
+ * seq = { images: [drawable], anchors: [{x,y}], R, ease, loop, snapFps, perImage, fps }
+ */
+export function createMontage(seq) {
+  const N = seq.images.length;
+  const R = seq.R, Z = Math.log(R);
+  const spi = Math.max(2, Math.round(seq.perImage * seq.snapFps));
+  const totalSteps = N * spi;
+  const totalFrames = Math.round(N * seq.perImage * seq.fps);
+
+  const prevOf = n => (n > 0 ? n - 1 : (seq.loop && N > 1 ? N - 1 : null));
+  const nextOf = n => (N === 1 ? 0 : (n + 1 < N ? n + 1 : (seq.loop ? 0 : null)));
+
+  function drawPhoto(ctx, n, rect, depth, W, H) {
+    drawCover(ctx, seq.images[n], rect.x, rect.y, rect.w, rect.h, W, H);
+    const p = prevOf(n);
+    if (depth > 0 && p !== null && rect.w > 3) {
+      const ir = insetRect(seq.anchors[n], W, H, R);
+      const kx = rect.w / W, ky = rect.h / H;
+      drawPhoto(ctx, p, { x: rect.x + ir.x * kx, y: rect.y + ir.y * ky, w: ir.w * kx, h: ir.h * ky },
+                depth - 1, W, H);
+    }
+  }
+
+  /** Render motion step g (0..totalSteps-1) onto ctx of size W x H. */
+  function renderStep(ctx, g, W, H) {
+    const n = Math.floor(g / spi) % N, k = g % spi;
+    const s = Math.exp(-Z * Math.pow(k / spi, seq.ease));
+    const nxt = nextOf(n);
+    const full = { x: 0, y: 0, w: W, h: H };
+    if (s >= 0.9995 || nxt === null) { drawPhoto(ctx, n, full, 3, W, H); return; }
+    // Fixed point P: scaling the frame about P by 1/R lands exactly on the inset rect.
+    const ir = insetRect(seq.anchors[nxt], W, H, R);
+    const px = ir.x / (1 - 1 / R), py = ir.y / (1 - 1 / R);
+    const card = { x: px * (1 - s), y: py * (1 - s), w: W * s, h: H * s };
+    const m = R * s; // magnification of the next photo behind the card
+    drawCover(ctx, seq.images[nxt], card.x - ir.x * m, card.y - ir.y * m, W * m, H * m, W, H);
+    drawPhoto(ctx, n, card, 3, W, H);
+  }
+
+  const stepAtFrame = f => Math.min(totalSteps - 1, Math.floor(f / seq.fps * seq.snapFps + 1e-6));
+  const stepAtTime = t => Math.min(totalSteps - 1, Math.floor(t * seq.snapFps + 1e-6));
+
+  return { N, spi, totalSteps, totalFrames, duration: N * seq.perImage,
+           renderStep, stepAtFrame, stepAtTime, drawPhoto,
+           renderStill(ctx, n, W, H, depth = 3) { drawPhoto(ctx, n, { x: 0, y: 0, w: W, h: H }, depth, W, H); } };
+}
+
+// ---------------------------------------------------------------- export
+/** Encode the montage to MP4 with WebCodecs. Falls back to MediaRecorder (real time). */
+export async function exportVideo(seq, { W, H, grain, onProgress, signal }) {
+  const montage = createMontage(seq);
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: grain > 0 });
+  ctx.imageSmoothingQuality = 'high';
+  const paint = g => {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    montage.renderStep(ctx, g, W, H);
+    addGrain(ctx, W, H, grain);
+  };
+
+  if ('VideoEncoder' in window) {
+    const config = await pickCodec(W, H, seq.fps);
+    if (config) return encodeWebCodecs(montage, seq, cv, paint, config, W, H, onProgress, signal);
+  }
+  return encodeRecorder(montage, seq, cv, paint, onProgress, signal);
+}
+
+async function pickCodec(W, H, fps) {
+  for (const codec of ['avc1.640033', 'avc1.4d0033', 'avc1.640028', 'avc1.42003e', 'avc1.42001f']) {
+    const cfg = { codec, width: W, height: H, bitrate: Math.round(Math.min(16e6, W * H * fps * 0.35)),
+                  framerate: fps, avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (_) {}
+  }
+  return null;
+}
+
+async function encodeWebCodecs(montage, seq, cv, paint, config, W, H, onProgress, signal) {
+  const { Muxer, ArrayBufferTarget } = await import('../vendor/mp4-muxer.mjs');
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: 'in-memory',
+                            video: { codec: 'avc', width: W, height: H, frameRate: seq.fps } });
+  let failure = null;
+  const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { failure = e; } });
+  enc.configure(config);
+  let last = -1;
+  const dur = Math.round(1e6 / seq.fps);
+  for (let f = 0; f < montage.totalFrames; f++) {
+    if (signal?.aborted) { enc.close(); throw new DOMException('Cancelled', 'AbortError'); }
+    if (failure) throw failure;
+    const g = montage.stepAtFrame(f);
+    if (g !== last) { paint(g); last = g; }
+    const frame = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / seq.fps), duration: dur });
+    enc.encode(frame, { keyFrame: f % (seq.fps * 2) === 0 });
+    frame.close();
+    while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+    if (f % 6 === 0) { onProgress?.(f / montage.totalFrames); await new Promise(r => setTimeout(r, 0)); }
+  }
+  await enc.flush();
+  if (failure) throw failure;
+  enc.close();
+  muxer.finalize();
+  onProgress?.(1);
+  return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+}
+
+async function encodeRecorder(montage, seq, cv, paint, onProgress, signal) {
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+    .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type) throw new Error('This browser cannot encode video. Try a recent Chrome, Edge or Safari.');
+  const stream = cv.captureStream(seq.fps);
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 });
+  const chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  const done = new Promise(r => (rec.onstop = r));
+  paint(0);
+  rec.start();
+  const t0 = performance.now();
+  let last = 0;
+  await new Promise((resolve, reject) => {
+    const tick = () => {
+      if (signal?.aborted) { rec.stop(); return reject(new DOMException('Cancelled', 'AbortError')); }
+      const t = (performance.now() - t0) / 1000;
+      if (t >= montage.duration) return resolve();
+      const g = montage.stepAtTime(t);
+      if (g !== last) { paint(g); last = g; }
+      onProgress?.(t / montage.duration);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  rec.stop();
+  await done;
+  onProgress?.(1);
+  return new Blob(chunks, { type: type.split(';')[0] });
+}
