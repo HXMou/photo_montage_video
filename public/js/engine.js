@@ -198,8 +198,15 @@ export function createMontage(seq) {
 }
 
 // ---------------------------------------------------------------- export
-/** Encode the montage to MP4 with WebCodecs. Falls back to MediaRecorder (real time). */
-export async function exportVideo(seq, { W, H, grain, onProgress, signal }) {
+/**
+ * Encode the montage. Order of attempts:
+ *   1. WebCodecs H.264 -> MP4 (mp4-muxer), faster than real time.
+ *   2. If no H.264 config is supported, or the encoder fails mid-way, MediaRecorder
+ *      in real time with the first container the browser supports (MP4, else WebM).
+ * The returned Blob's type is the container actually produced, so callers can pick
+ * the matching file extension with extensionFor().
+ */
+export async function exportVideo(seq, { W, H, grain, onProgress, signal, onFallback }) {
   const montage = createMontage(seq);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -210,15 +217,35 @@ export async function exportVideo(seq, { W, H, grain, onProgress, signal }) {
     montage.renderStep(ctx, g, W, H);
     addGrain(ctx, W, H, grain);
   };
-
-  if ('VideoEncoder' in window) {
-    const config = await pickCodec(W, H, seq.fps);
-    if (config) return encodeWebCodecs(montage, seq, cv, paint, config, W, H, onProgress, signal);
+  try {
+    if ('VideoEncoder' in window && 'VideoFrame' in window) {
+      const config = await pickCodec(W, H, seq.fps);
+      if (config) {
+        try {
+          return await encodeWebCodecs(montage, seq, cv, paint, config, W, H, onProgress, signal);
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          console.warn('WebCodecs export failed, falling back to MediaRecorder:', e);
+          onFallback?.(e);
+        }
+      }
+    }
+    return await encodeRecorder(montage, seq, cv, paint, onProgress, signal);
+  } finally {
+    cv.width = cv.height = 0; // release the frame buffer now (matters on iOS)
   }
-  return encodeRecorder(montage, seq, cv, paint, onProgress, signal);
+}
+
+/** File extension that matches a Blob/MIME type produced by exportVideo. */
+export function extensionFor(type) {
+  if (/webm/i.test(type)) return 'webm';
+  if (/mp4/i.test(type)) return 'mp4';
+  if (/quicktime/i.test(type)) return 'mov';
+  return 'mp4';
 }
 
 async function pickCodec(W, H, fps) {
+  // High -> Main -> Baseline. isConfigSupported rejects levels too low for W x H.
   for (const codec of ['avc1.640033', 'avc1.4d0033', 'avc1.640028', 'avc1.42003e', 'avc1.42001f']) {
     const cfg = { codec, width: W, height: H, bitrate: Math.round(Math.min(16e6, W * H * fps * 0.35)),
                   framerate: fps, avc: { format: 'avc' } };
@@ -231,57 +258,81 @@ async function encodeWebCodecs(montage, seq, cv, paint, config, W, H, onProgress
   const { Muxer, ArrayBufferTarget } = await import('../vendor/mp4-muxer.mjs');
   const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: 'in-memory',
                             video: { codec: 'avc', width: W, height: H, frameRate: seq.fps } });
-  let failure = null;
-  const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { failure = e; } });
-  enc.configure(config);
-  let last = -1;
-  const dur = Math.round(1e6 / seq.fps);
-  for (let f = 0; f < montage.totalFrames; f++) {
-    if (signal?.aborted) { enc.close(); throw new DOMException('Cancelled', 'AbortError'); }
+  let failure = null, chunks = 0;
+  const enc = new VideoEncoder({
+    output: (c, m) => { chunks++; muxer.addVideoChunk(c, m); },
+    error: e => { failure = e; },
+  });
+  try {
+    enc.configure(config);
+    let last = -1;
+    const dur = Math.round(1e6 / seq.fps);
+    for (let f = 0; f < montage.totalFrames; f++) {
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      if (failure) throw failure;
+      const g = montage.stepAtFrame(f);
+      if (g !== last) { paint(g); last = g; }
+      const frame = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / seq.fps), duration: dur });
+      try { enc.encode(frame, { keyFrame: f % (seq.fps * 2) === 0 }); } finally { frame.close(); }
+      while (enc.encodeQueueSize > 6 && !failure) await new Promise(r => setTimeout(r, 4));
+      if (f % 6 === 0) { onProgress?.(f / montage.totalFrames); await new Promise(r => setTimeout(r, 0)); }
+    }
+    await enc.flush();
     if (failure) throw failure;
-    const g = montage.stepAtFrame(f);
-    if (g !== last) { paint(g); last = g; }
-    const frame = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / seq.fps), duration: dur });
-    enc.encode(frame, { keyFrame: f % (seq.fps * 2) === 0 });
-    frame.close();
-    while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
-    if (f % 6 === 0) { onProgress?.(f / montage.totalFrames); await new Promise(r => setTimeout(r, 0)); }
+    if (!chunks) throw new Error('The encoder produced no video data.');
+    muxer.finalize();
+  } finally {
+    if (enc.state !== 'closed') enc.close();
   }
-  await enc.flush();
-  if (failure) throw failure;
-  enc.close();
-  muxer.finalize();
   onProgress?.(1);
   return new Blob([muxer.target.buffer], { type: 'video/mp4' });
 }
 
+/** First MediaRecorder type this browser supports, MP4 preferred (Safari), else WebM. */
+export function recorderType() {
+  if (!window.MediaRecorder?.isTypeSupported) return null;
+  return ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(t => MediaRecorder.isTypeSupported(t)) || null;
+}
+
 async function encodeRecorder(montage, seq, cv, paint, onProgress, signal) {
-  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
-    .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-  if (!type) throw new Error('This browser cannot encode video. Try a recent Chrome, Edge or Safari.');
+  const type = recorderType();
+  if (!type || !cv.captureStream) throw new Error('This browser cannot encode video. Try a recent Chrome, Edge or Safari.');
   const stream = cv.captureStream(seq.fps);
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 });
   const chunks = [];
-  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  const done = new Promise(r => (rec.onstop = r));
-  paint(0);
-  rec.start();
-  const t0 = performance.now();
-  let last = 0;
-  await new Promise((resolve, reject) => {
-    const tick = () => {
-      if (signal?.aborted) { rec.stop(); return reject(new DOMException('Cancelled', 'AbortError')); }
-      const t = (performance.now() - t0) / 1000;
-      if (t >= montage.duration) return resolve();
-      const g = montage.stepAtTime(t);
-      if (g !== last) { paint(g); last = g; }
-      onProgress?.(t / montage.duration);
+  let rec;
+  try {
+    rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 });
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const stopped = new Promise((resolve, reject) => {
+      rec.onstop = resolve;
+      rec.onerror = e => reject(e.error || new Error('Recording failed.'));
+    });
+    paint(0);
+    rec.start(1000);
+    const t0 = performance.now();
+    let last = 0;
+    await new Promise((resolve, reject) => {
+      const tick = () => {
+        if (signal?.aborted) return reject(new DOMException('Cancelled', 'AbortError'));
+        const t = (performance.now() - t0) / 1000;
+        if (t >= montage.duration) return resolve();
+        const g = montage.stepAtTime(t);
+        if (g !== last) { paint(g); last = g; }
+        onProgress?.(t / montage.duration);
+        requestAnimationFrame(tick);
+      };
       requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  rec.stop();
-  await done;
+    });
+    rec.stop();
+    await stopped;
+  } finally {
+    if (rec && rec.state !== 'inactive') rec.stop();
+    stream.getTracks().forEach(t => t.stop());
+  }
+  if (!chunks.length) throw new Error('The recording came out empty.');
   onProgress?.(1);
-  return new Blob(chunks, { type: type.split(';')[0] });
+  // Use the container the recorder actually produced, not just the one requested.
+  const actual = (rec.mimeType || chunks[0].type || type).split(';')[0];
+  return new Blob(chunks, { type: actual });
 }

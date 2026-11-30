@@ -103,7 +103,7 @@ button { font: inherit; color: inherit; }
 .hint { margin: 16px 0 0; color: var(--muted); font-size: 13.5px; }
 
 /* ---------------------------------------------------------------- editor shell */
-.editor { min-height: 100vh; display: flex; flex-direction: column; }
+.editor { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px 24px; border-bottom: 1px solid var(--line);
@@ -134,8 +134,9 @@ button { font: inherit; color: inherit; }
 .stage {
   position: relative; background: var(--stage); border-radius: 6px; overflow: hidden;
   box-shadow: 0 24px 48px -24px rgba(34, 48, 30, .55);
-  touch-action: none;
 }
+/* Only the interactive layers capture touch; elsewhere the stage still scrolls the page. */
+.tag-layer, .split-layer { touch-action: none; }
 .stage canvas { display: block; width: 100%; height: 100%; }
 .stage-chip {
   position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px);
@@ -326,7 +327,7 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
 
 /* ---------------------------------------------------------------- responsive */
 @media (min-width: 961px) {
-  .editor { height: 100vh; min-height: 560px; }
+  .editor { height: 100vh; height: 100dvh; min-height: 560px; }
   .workspace { overflow: hidden; }
   .rail { overflow-y: auto; padding-bottom: 2px; }
 }
@@ -338,6 +339,10 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
 @media (max-width: 520px) {
   .landing-card { padding: 32px 20px 24px; }
   .topbar-actions .muted { display: none; }
+  .topbar { flex-wrap: wrap; row-gap: 8px; }
+  .brand { font-size: 17px; white-space: nowrap; gap: 8px; }
+  .topbar-actions { flex-wrap: nowrap; gap: 6px; margin-left: auto; }
+  .topbar-actions .btn { font-size: 13px; padding: 7px 10px; white-space: nowrap; }
   .thumb, .add-tile { height: 68px; }
   .add-tile { width: 68px; }
 }

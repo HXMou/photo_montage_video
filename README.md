@@ -15,7 +15,7 @@ python3 -m http.server 8000 -d public
 
 ## Deploy
 
-It is a plain static site with no build step. On Cloudflare Pages: framework preset *None*, build command empty, build output directory `public`.
+It is a plain static site with no build step. On Cloudflare Pages: framework preset *None*, build command empty, build output directory `public`, no environment variables. See [DEPLOY.md](DEPLOY.md) for the verification record and the post-deployment test plan.
 
 ## Flow
 
@@ -31,4 +31,4 @@ It is a plain static site with no build step. On Cloudflare Pages: framework pre
 - `public/js/app.js`: UI state, filmstrip, tag editor, preview player and export.
 - `public/vendor/`: `mp4-muxer` 5.1.3 and SortableJS 1.15.2 (licences in `LICENSES.md`), stored locally so the app runs offline. Only the Google Fonts need a network connection, and the page falls back to system fonts without them.
 
-Browsers without WebCodecs fall back to recording in real time with MediaRecorder, which may produce WebM.
+If WebCodecs has no H.264 encoder, or the encoder fails during export, the app falls back to recording in real time with MediaRecorder. That produces MP4 where the browser supports it, otherwise WebM, and the file extension always matches the real format.

@@ -1,5 +1,5 @@
 import Sortable from '../vendor/sortable.esm.js';
-import { PRESETS, gradeImage, addGrain, createMontage, exportVideo, insetRect, drawCover } from './engine.js';
+import { PRESETS, gradeImage, addGrain, createMontage, exportVideo, extensionFor, insetRect, drawCover } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const SIZES = [
@@ -35,11 +35,12 @@ function busy(text) {
   if (text) $('busyText').textContent = text;
 }
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 3200) {
   const t = $('toast');
   t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
+const errorToast = msg => toast(msg, 7000);
 function shuffle(a) {
   const b = a.slice();
   for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
@@ -86,7 +87,7 @@ async function addFiles(list) {
     } catch (e) { failed++; }
   }
   busy(false);
-  if (failed) toast(`${failed} file${failed > 1 ? 's' : ''} couldn't be read by this browser and ${failed > 1 ? 'were' : 'was'} skipped.`);
+  if (failed) errorToast(`${failed} file${failed > 1 ? 's' : ''} couldn't be read by this browser and ${failed > 1 ? 'were' : 'was'} skipped. HEIC photos may need converting to JPG first.`);
   if (!state.photos.size) return;
   if (!state.sel || !state.photos.has(state.sel)) state.sel = order()[0];
   if ($('editor').hidden) {
@@ -106,7 +107,7 @@ function removePhoto(id) {
   state.manual = state.manual.filter(x => x !== id);
   if (state.shuffled) state.shuffled = state.shuffled.filter(x => x !== id);
   p.bmp.close?.();
-  for (const k of cache.keys()) if (k.startsWith(id + '|')) cache.delete(k);
+  for (const k of [...cache.keys()]) if (k.startsWith(id + '|')) evict(k);
   if (!state.photos.size) return resetAll();
   if (state.sel === id) state.sel = order()[Math.min(i, order().length - 1)];
   invalidate();
@@ -117,19 +118,22 @@ function resetAll() {
   stopPlayer();
   for (const p of state.photos.values()) p.bmp.close?.();
   state.photos.clear(); state.manual = []; state.shuffled = null; state.sel = null;
-  state.maxStep = 0; cache.clear(); invalidate();
+  state.maxStep = 0; clearCache(); invalidate();
   $('randomToggle').checked = false;
-  $('result').hidden = true;
+  clearResult();
   $('editor').hidden = true; $('landing').hidden = false;
 }
 
 // ---------------------------------------------------------------- graded image cache
 const cache = new Map();
+/** Drop a graded copy and shrink its canvas so the pixel buffer is freed right away (iOS caps canvas memory). */
+function evict(k) { const cv = cache.get(k); if (cv && 'width' in cv) cv.width = cv.height = 0; cache.delete(k); }
+function clearCache() { for (const k of [...cache.keys()]) evict(k); }
 const filterActive = () => state.filter.on && state.filter.strength > 0;
 const gradeKey = (p, q) => `${p.id}|${state.filter.preset}@${state.filter.strength}|${q}|${state.size.W}`;
 function pruneCache() {
   const tag = `|${state.filter.preset}@${state.filter.strength}|`;
-  for (const k of cache.keys()) if (!k.includes(tag) || !k.endsWith('|' + state.size.W)) cache.delete(k);
+  for (const k of [...cache.keys()]) if (!k.includes(tag) || !k.endsWith('|' + state.size.W)) evict(k);
 }
 function graded(p, q) {
   if (!filterActive()) return p.bmp;
@@ -363,6 +367,7 @@ const strip = $('strip');
 const sortable = new Sortable(strip, {
   animation: 160, draggable: '.thumb', filter: '.del', preventOnFilter: false,
   forceFallback: true, fallbackTolerance: 4, ghostClass: 'ghost', chosenClass: 'chosen',
+  delay: 220, delayOnTouchOnly: true, touchStartThreshold: 6, // touch: press-and-hold to drag, swipe to scroll
   onEnd() {
     const ids = [...strip.querySelectorAll('.thumb')].map(el => +el.dataset.id);
     if (ids.join() === state.manual.join()) return;
@@ -571,10 +576,17 @@ document.querySelector('.player-track').addEventListener('click', e => {
 });
 
 let exportAbort = null, resultUrl = null;
+function clearResult() {
+  const v = $('resultVideo');
+  v.pause(); v.removeAttribute('src'); v.load();
+  if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
+  $('downloadLink').removeAttribute('href');
+  $('result').hidden = true;
+}
 $('exportBtn').addEventListener('click', async () => {
   stopPlayer();
   const btn = $('exportBtn'), fill = $('progressFill'), text = $('progressText');
-  btn.disabled = true; $('progress').hidden = false; $('result').hidden = true;
+  btn.disabled = true; $('progress').hidden = false; clearResult();
   exportAbort = new AbortController();
   const ids = order(), useFilter = filterActive(), gradeShare = useFilter ? 0.25 : 0;
   try {
@@ -591,25 +603,32 @@ $('exportBtn').addEventListener('click', async () => {
     }
     const blob = await exportVideo(sequence(images), {
       W: state.size.W, H: state.size.H, grain: useFilter ? state.filter.grain : 0, signal: exportAbort.signal,
+      onFallback: () => toast('The fast encoder failed, so the video is being recorded in real time instead.', 6000),
       onProgress: f => {
         fill.style.width = `${(gradeShare + f * (1 - gradeShare)) * 100}%`;
         text.textContent = `Encoding video… ${Math.round(f * 100)}%`;
       },
     });
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
     resultUrl = URL.createObjectURL(blob);
-    const ext = blob.type.includes('webm') ? 'webm' : 'mp4';
+    const ext = extensionFor(blob.type);
     $('resultVideo').src = resultUrl;
     $('downloadLink').href = resultUrl;
     $('downloadLink').download = `zoom-montage.${ext}`;
-    $('downloadLink').textContent = `Download ${ext.toUpperCase()} · ${(blob.size / 1048576).toFixed(1)} MB`;
+    const size = blob.size >= 1048576 ? `${(blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1024))} KB`;
+    $('downloadLink').textContent = `Download ${ext.toUpperCase()} · ${size}`;
     $('result').hidden = false;
     $('resultVideo').play().catch(() => {});
     toast('Your video is ready.');
   } catch (e) {
-    if (e.name !== 'AbortError') { console.error(e); toast('Export failed: ' + (e.message || e)); }
+    if (e.name === 'AbortError') toast('Export cancelled.');
+    else {
+      console.error(e);
+      const mem = /memory|allocat/i.test(e.message || '');
+      errorToast(mem ? 'Export ran out of memory. Try fewer photos or the 6:5 frame shape.'
+                     : 'Export failed: ' + (e.message || e));
+    }
   } finally {
-    for (const k of cache.keys()) if (k.includes('|export|')) cache.delete(k);
+    for (const k of [...cache.keys()]) if (k.includes('|export|')) evict(k);
     btn.disabled = false; $('progress').hidden = true; fill.style.width = '0'; exportAbort = null;
   }
 });
