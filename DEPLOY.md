@@ -19,8 +19,7 @@ to `main` rebuilds and redeploys it.
 | Build output directory | `public` |
 | Environment variables | none |
 
-Pages skips `wrangler.jsonc` (it has no `pages_build_output_dir`) and uses
-the settings above. Unknown paths return `index.html` (the Pages default
+Unknown paths return `index.html` (the Pages default
 when there's no `404.html`), so files outside `public/` are never served.
 
 Stays inside the Free plan: static assets only, with no Pages Functions,
@@ -28,13 +27,6 @@ Stays inside the Free plan: static assets only, with no Pages Functions,
 site is about 270 KB. Assets are served with `cache-control: public,
 max-age=0, must-revalidate`, so visitors pick up new JS and CSS after each
 deploy.
-
-### Earlier Workers deployment
-
-`wrangler.jsonc` configures the earlier Worker `photo-montage-video`
-(https://photo-montage-video.hongxi-mou.workers.dev), which serves the same
-`public/` folder. Delete the Worker and this file if the Pages link is the
-only one you want.
 
 ## What is published
 
