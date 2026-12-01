@@ -1,0 +1,15 @@
+// Cloudflare Workers static-assets deployment (Workers Builds runs `npx wrangler deploy`).
+// Assets only: no Worker script, so asset requests are served free and never invoke a Worker.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "photo-montage-video",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./public"
+  },
+  "workers_dev": true,
+  "preview_urls": true,
+  "observability": {
+    "enabled": true
+  }
+}

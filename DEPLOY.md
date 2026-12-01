@@ -4,22 +4,30 @@ A static site: plain HTML, CSS and ES modules in `public/`. No build step, no
 server code, no environment variables. Everything (decoding, grading,
 encoding) runs in the visitor's browser; nothing is uploaded.
 
-## Cloudflare Pages settings (Free plan)
+## Cloudflare settings (Workers static assets, Free plan)
+
+Live at **https://photo-montage-video.hongxi-mou.workers.dev**. The site is
+deployed as a Cloudflare **Worker with static assets**, connected to
+`HXMou/photo_montage_video` through Workers Builds. Every push to `main`
+rebuilds and redeploys it.
 
 | Setting | Value |
 |---|---|
-| Framework preset | None |
-| Root directory | *(default, repo root)* |
-| Build command | *(leave blank)* |
-| Build output directory | `public` |
-| Environment variables | none |
-| Production branch | `main` |
+| Git repository / branch | `HXMou/photo_montage_video`, `main` |
+| Root directory | `/` |
+| Build command | *(none)* |
+| Deploy command | `npx wrangler deploy` |
+| Config | `wrangler.jsonc` in the repo root, with `assets.directory = ./public` |
+| Build variables / secrets | none |
+| Public URL | `workers.dev` enabled; no Cloudflare Access policy |
 
-Stays inside the Free plan: static assets only, with no Pages Functions,
-`_worker.js`, KV, R2 or D1. Each file is under the 25 MiB limit (the largest
-is `vendor/sortable.esm.js`, about 118 KB) and the whole site is about 270 KB.
-Pages' default headers (`max-age=0, must-revalidate`) mean visitors pick up
-new JS and CSS after each deploy without cache-busting.
+Stays inside the Free plan: static assets only, with no Worker script, KV, R2
+or D1, so asset requests don't count as Worker invocations. Each file is under
+the 25 MiB asset limit, and the whole site is about 270 KB. Assets are served
+with `cache-control: public, max-age=0, must-revalidate`, so visitors pick up
+new JS and CSS after each deploy.
+
+(Cloudflare Pages works too: framework None, no build command, output `public`.)
 
 ## What is published
 
@@ -101,7 +109,7 @@ gradients, 900×700 to 4000×3000 JPEG), not real camera photos.
 
 ## Post-deployment test plan
 
-Run each part against the `*.pages.dev` production URL.
+Run each part against https://photo-montage-video.hongxi-mou.workers.dev.
 
 ### A. Desktop (Chrome or Edge latest, Safari latest, Firefox latest)
 - [ ] Page loads over HTTPS, favicon shows, no console errors from the site

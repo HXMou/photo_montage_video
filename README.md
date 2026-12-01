@@ -15,7 +15,7 @@ python3 -m http.server 8000 -d public
 
 ## Deploy
 
-It is a plain static site with no build step. On Cloudflare Pages: framework preset *None*, build command empty, build output directory `public`, no environment variables. See [DEPLOY.md](DEPLOY.md) for the verification record and the post-deployment test plan.
+Live at https://photo-montage-video.hongxi-mou.workers.dev. It's a plain static site with no build step, deployed as Cloudflare Workers static assets (`wrangler.jsonc` serves `public/`), and every push to `main` redeploys it. See [DEPLOY.md](DEPLOY.md) for the verification record and the post-deployment test plan.
 
 ## Flow
 
