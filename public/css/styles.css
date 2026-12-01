@@ -273,6 +273,7 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
 .progress-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-top: 6px; }
 .result { display: flex; flex-direction: column; gap: 10px; }
 .result video { width: 100%; border-radius: 10px; background: var(--stage); display: block; }
+.save-hint { font-size: 12.5px !important; color: rgba(255, 255, 255, .8); line-height: 1.4; }
 
 /* ---------------------------------------------------------------- strip */
 .strip-area { grid-area: strip; min-width: 0; }

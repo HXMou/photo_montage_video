@@ -102,8 +102,14 @@ gradients, 900×700 to 4000×3000 JPEG), not real camera photos.
    Chrome MediaRecorder behaviour), so some players show no length or can't
    seek. This only happens in browsers that have neither H.264 WebCodecs nor
    MP4 MediaRecorder.
-2. On iOS the download link opens Safari's download prompt; the file goes to
-   Files, not Photos. Saving to Photos would need a Web Share button (not built).
+2. Saving to the phone's photo album. iOS: a plain download goes to the Files
+   app, so after export the page shows **Save to Photos**, which opens the share
+   sheet (Web Share API with the MP4 file) where "Save Video" adds it to Photos.
+   Without file sharing (older iOS) the page explains Files → Share → Save Video.
+   Android: **Download** leads, and the file lands in Downloads, which Gallery and
+   Google Photos show; *Share or save…* is offered as a second option. Only
+   checked in desktop Chrome with simulated iOS/Android and a stubbed share
+   sheet; still needs testing on real phones.
 3. Chrome can't decode HEIC. Those files are skipped with a message suggesting JPG.
 
 ## Post-deployment test plan
@@ -125,8 +131,9 @@ Run each part against https://photo-montage-video.pages.dev.
 - [ ] Full export and download
 
 ### C. Real devices (record model, OS and browser version for each)
-- [ ] iPhone, iOS Safari: pick from Photos (HEIC), place tag by touch, export, download, file opens
-- [ ] Android, Chrome: same flow; file lands in Downloads and plays
+- [ ] iPhone, iOS Safari: pick from Photos (HEIC), place tag by touch, export, tap **Save to Photos** → **Save Video**, and the video appears in Photos and plays
+- [ ] iPhone: also tap **Download** → the file is in Files → Downloads
+- [ ] Android, Chrome: same flow; tap **Download**, the file is in Downloads and shows in Gallery / Google Photos (on device)
 - [ ] Stress: 15+ full-resolution photos at 9:16; note any crash or "out of memory" message
 - [ ] Note encode time per device
 

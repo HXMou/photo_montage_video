@@ -587,11 +587,51 @@ document.querySelector('.player-track').addEventListener('click', e => {
   seek((e.clientX - r.left) / r.width);
 });
 
-let exportAbort = null, resultUrl = null;
+let exportAbort = null, resultUrl = null, resultFile = null;
+
+// ---------------------------------------------------------------- saving on phones
+// iOS: a download goes to the Files app; the only way into Photos is the share sheet's
+// "Save Video". Android: a download lands in Downloads, which Gallery / Google Photos show.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+               (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const canShareFile = file => { try { return !!navigator.canShare?.({ files: [file] }); } catch (_) { return false; } };
+function setupSave(file) {
+  const btn = $('saveBtn'), hint = $('saveHint'), link = $('downloadLink');
+  const share = (IS_IOS || IS_ANDROID) && canShareFile(file);
+  btn.hidden = !share;
+  btn.textContent = IS_IOS ? 'Save to Photos' : 'Share or save…';
+  // iOS: sharing is the route into Photos, so it leads. Android: Download leads (it reaches Gallery).
+  const shareLeads = share && IS_IOS;
+  btn.className = `btn btn-block ${shareLeads ? 'btn-pink' : 'btn-ghost'}`;
+  link.classList.toggle('btn-ghost', shareLeads); link.classList.toggle('btn-green', !shareLeads);
+  // Leading action first, under the video; append() moves the existing nodes.
+  if (shareLeads) $('result').append(btn, link, hint); else $('result').append(link, btn, hint);
+  hint.hidden = !(IS_IOS || IS_ANDROID);
+  hint.textContent = IS_IOS
+    ? (share ? 'Tap Save to Photos, then choose “Save Video” in the share sheet. Download keeps it in the Files app instead.'
+             : 'Download saves the video to the Files app. Open it there and tap Share → Save Video to add it to Photos.')
+    : 'Download saves the video to your Downloads folder, where Gallery and Google Photos show it.' +
+      (share ? ' Share or save… also lets you send it straight to an app.' : '');
+}
+$('saveBtn').addEventListener('click', async () => {
+  if (!resultFile) return;
+  try {
+    // Called straight from the tap, so the share sheet keeps the user gesture it needs.
+    await navigator.share({ files: [resultFile] });
+  } catch (e) {
+    if (e.name === 'AbortError') return; // user closed the share sheet
+    console.warn('Share failed, falling back to download:', e);
+    errorToast('Couldn’t open the share sheet here, so the video is downloading instead.');
+    $('downloadLink').click();
+  }
+});
+
 function clearResult() {
   const v = $('resultVideo');
   v.pause(); v.removeAttribute('src'); v.load();
   if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
+  resultFile = null; $('saveBtn').hidden = true; $('saveHint').hidden = true;
   $('downloadLink').removeAttribute('href');
   $('result').hidden = true;
 }
@@ -626,6 +666,8 @@ $('exportBtn').addEventListener('click', async () => {
     $('resultVideo').src = resultUrl;
     $('downloadLink').href = resultUrl;
     $('downloadLink').download = `zoom-montage.${ext}`;
+    resultFile = new File([blob], `zoom-montage.${ext}`, { type: blob.type || `video/${ext}` });
+    setupSave(resultFile);
     const size = blob.size >= 1048576 ? `${(blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1024))} KB`;
     $('downloadLink').textContent = `Download ${ext.toUpperCase()} · ${size}`;
     $('result').hidden = false;
