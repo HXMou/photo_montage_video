@@ -90,9 +90,10 @@ gradients, 900×700 to 4000×3000 JPEG), not real camera photos.
 
 ### Not verified yet
 
-- Any real phone or tablet. Not tested at all: iOS Safari, Android Chrome,
-  HEIC photos, real camera photos, touch drag-to-reorder (press and hold
-  about 0.2 s), and download or saving on mobile.
+- Real phones: the owner ran the full flow on one iPhone in Safari (2026-12-01):
+  Save to Photos worked and no errors appeared. The model and iOS version
+  weren't recorded. Android Chrome, tablets, and stress tests with many
+  full-resolution photos are still untested.
 - Firefox and desktop Safari.
 - Memory limits with many large photos on phones.
 
@@ -123,6 +124,8 @@ Run each part against https://photo-montage-video.pages.dev.
 - [ ] Film filter on, split compare, preview playback
 - [ ] Export 6:5 and 9:16; check the file name extension matches the format and the file plays in QuickTime or VLC
 - [ ] Cancel an export partway; Start over; export again
+- [ ] Footer "Buy me a coffee ☕" opens https://buymeacoffee.com/moumou in a new tab; it never covers controls, and the tool works without it
+- [ ] After export, "Share it with your friends" shows the production link; **Copy link** shows "Link copied!" and pastes `https://photo-montage-video.pages.dev/`
 
 ### B. Mobile emulation (Chrome DevTools device toolbar: iPhone 14, Pixel 7, 320 px width)
 - [ ] No horizontal scroll; header, stage, strip and steps stack in order
@@ -136,5 +139,7 @@ Run each part against https://photo-montage-video.pages.dev.
 - [ ] Android, Chrome: same flow; tap **Download**, the file is in Downloads and shows in Gallery / Google Photos (on device)
 - [ ] Stress: 15+ full-resolution photos at 9:16; note any crash or "out of memory" message
 - [ ] Note encode time per device
+- [x] iPhone, iOS Safari: **Save to Photos** → **Save Video** puts the video in Photos (reported by the owner, 2026-12-01)
+- [ ] iPhone and Android: **Copy link** shows "Link copied!" and the link pastes into Messages
 
 Only list a device or browser as supported after it passes section C.

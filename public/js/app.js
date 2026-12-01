@@ -607,6 +607,7 @@ function setupSave(file) {
   link.classList.toggle('btn-ghost', shareLeads); link.classList.toggle('btn-green', !shareLeads);
   // Leading action first, under the video; append() moves the existing nodes.
   if (shareLeads) $('result').append(btn, link, hint); else $('result').append(link, btn, hint);
+  $('result').append($('shareTool')); // keep the share-the-tool box last
   hint.hidden = !(IS_IOS || IS_ANDROID);
   hint.textContent = IS_IOS
     ? (share ? 'Tap Save to Photos, then choose “Save Video” in the share sheet. Download keeps it in the Files app instead.'
@@ -627,12 +628,44 @@ $('saveBtn').addEventListener('click', async () => {
   }
 });
 
+// ---------------------------------------------------------------- share the tool
+// Always the canonical production homepage, never location.href (which could be a
+// preview deployment, localhost, or carry a blob URL / query string).
+const SITE_URL = 'https://photo-montage-video.pages.dev/';
+function setCopyStatus(msg, ok) {
+  const s = $('copyStatus');
+  s.textContent = msg; s.classList.toggle('ok', !!ok);
+}
+function selectShareUrl() {
+  const input = $('shareUrl');
+  input.value = SITE_URL;
+  input.focus(); input.select(); input.setSelectionRange(0, SITE_URL.length);
+}
+async function copySiteUrl() {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('no clipboard API');
+    await navigator.clipboard.writeText(SITE_URL);
+    return true;
+  } catch (_) {
+    // Older Safari / non-secure contexts: copy from the selected field.
+    try { selectShareUrl(); return document.execCommand('copy'); } catch (_) { return false; }
+  }
+}
+$('copyLinkBtn').addEventListener('click', async () => {
+  if (await copySiteUrl()) { setCopyStatus('Link copied!', true); return; }
+  selectShareUrl();
+  setCopyStatus(IS_IOS || IS_ANDROID ? 'Couldn’t copy automatically. Press and hold the link to copy it.'
+                                     : 'Couldn’t copy automatically. The link is selected: press Ctrl+C (⌘C on Mac).');
+});
+$('shareUrl').addEventListener('focus', () => $('shareUrl').select());
+
 function clearResult() {
   const v = $('resultVideo');
   v.pause(); v.removeAttribute('src'); v.load();
   if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
   resultFile = null; $('saveBtn').hidden = true; $('saveHint').hidden = true;
   $('downloadLink').removeAttribute('href');
+  setCopyStatus('');
   $('result').hidden = true;
 }
 $('exportBtn').addEventListener('click', async () => {
