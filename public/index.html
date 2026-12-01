@@ -120,11 +120,11 @@
       <section class="step" data-step="2">
         <button class="step-head" type="button"><b>3</b>Apply filter</button>
         <div class="step-body">
-          <p>Film look decoded from Kodak Gold 200 scans: warm shadows, cooler mids, a soft glow
-            around highlights. Drag the line on the photo to compare.</p>
+          <p id="filterBlurb">Pick a look: Film for warm colour, B/W for black and white. Drag the line on the photo to compare.</p>
           <div class="filter-cards" id="filterCards">
-            <button type="button" class="filter-card" data-on="0"><canvas width="120" height="90"></canvas><span>Original</span></button>
-            <button type="button" class="filter-card" data-on="1"><canvas width="120" height="90"></canvas><span>Film</span></button>
+            <button type="button" class="filter-card" data-kind="none"><canvas width="120" height="90"></canvas><span>Original</span></button>
+            <button type="button" class="filter-card" data-kind="film"><canvas width="120" height="90"></canvas><span>Film</span></button>
+            <button type="button" class="filter-card" data-kind="bw"><canvas width="120" height="90"></canvas><span>B/W</span></button>
           </div>
           <div id="filterOpts" class="filter-opts">
             <div class="field">

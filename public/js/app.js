@@ -1,5 +1,5 @@
 import Sortable from '../vendor/sortable.esm.js';
-import { PRESETS, gradeImage, addGrain, createMontage, exportVideo, extensionFor, insetRect, drawCover } from './engine.js';
+import { PRESETS, FILTER_KINDS, gradeImage, addGrain, createMontage, exportVideo, extensionFor, insetRect, drawCover } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const SIZES = [
@@ -19,7 +19,8 @@ const state = {
   sel: null,
   step: 0, maxStep: 0,
   size: SIZES[0],
-  filter: { on: false, preset: 'gold200', strength: 1, grain: 1.2 },
+  // kind: 'none' | a key of FILTER_KINDS; each kind remembers its own look.
+  filter: { kind: 'none', preset: { film: 'gold200', bw: 'bw' }, strength: 1, grain: 1.2 },
   split: 0.5,
   perImage: 1, R: 13.5, loop: true, ease: 2, snapFps: 8, fps: 30,
 };
@@ -129,10 +130,12 @@ const cache = new Map();
 /** Drop a graded copy and shrink its canvas so the pixel buffer is freed right away (iOS caps canvas memory). */
 function evict(k) { const cv = cache.get(k); if (cv && 'width' in cv) cv.width = cv.height = 0; cache.delete(k); }
 function clearCache() { for (const k of [...cache.keys()]) evict(k); }
-const filterActive = () => state.filter.on && state.filter.strength > 0;
-const gradeKey = (p, q) => `${p.id}|${state.filter.preset}@${state.filter.strength}|${q}|${state.size.W}`;
+const presetKey = () => state.filter.preset[state.filter.kind];
+const filterActive = () => state.filter.kind !== 'none' && state.filter.strength > 0;
+const filterLabel = () => `${FILTER_KINDS[state.filter.kind].label} · ${PRESETS[presetKey()].label}`;
+const gradeKey = (p, q) => `${p.id}|${presetKey()}@${state.filter.strength}|${q}|${state.size.W}`;
 function pruneCache() {
-  const tag = `|${state.filter.preset}@${state.filter.strength}|`;
+  const tag = `|${presetKey()}@${state.filter.strength}|`;
   for (const k of [...cache.keys()]) if (!k.includes(tag) || !k.endsWith('|' + state.size.W)) evict(k);
 }
 function graded(p, q) {
@@ -140,7 +143,7 @@ function graded(p, q) {
   const key = gradeKey(p, q);
   let cv = cache.get(key);
   if (!cv) {
-    cv = gradeImage(p.bmp, { presetKey: state.filter.preset, strength: state.filter.strength,
+    cv = gradeImage(p.bmp, { presetKey: presetKey(), strength: state.filter.strength,
       maxSide: q === 'export' ? MAX_SOURCE : PREVIEW_SIDE, frameWidth: state.size.W });
     cache.set(key, cv);
   }
@@ -206,7 +209,7 @@ function updateChip() {
     const pi = prevIndex(i);
     chip.textContent = pi < 0 ? `#${i + 1} · first photo, nothing zooms into it while Loop is off`
                               : `#${i + 1} · tag where #${pi + 1} disappears`;
-  } else if (state.step === 2) chip.textContent = `#${i + 1} · ${filterActive() ? 'Film · ' + PRESETS[state.filter.preset].label : 'Original'}`;
+  } else if (state.step === 2) chip.textContent = `#${i + 1} · ${filterActive() ? filterLabel() : 'Original'}`;
   else chip.hidden = true;
 }
 
@@ -517,27 +520,36 @@ const cards = [...document.querySelectorAll('.filter-card')];
 function updateFilterCards() {
   const p = state.photos.get(state.sel);
   if (!p) return;
+  const kind = state.filter.kind;
   cards.forEach(card => {
-    const on = card.dataset.on === '1';
-    card.setAttribute('aria-pressed', String(on === state.filter.on));
+    const k = card.dataset.kind;
+    card.setAttribute('aria-pressed', String(k === kind));
     const c = card.querySelector('canvas'), cx = c.getContext('2d');
-    const src = on ? gradeImage(p.thumb, { presetKey: state.filter.preset, strength: state.filter.strength || 1,
-                                           maxSide: 360, frameWidth: state.size.W }) : p.thumb;
+    const src = k !== 'none' ? gradeImage(p.thumb, { presetKey: state.filter.preset[k],
+      strength: (k === kind && state.filter.strength) || 1, maxSide: 360, frameWidth: state.size.W }) : p.thumb;
     cx.imageSmoothingQuality = 'high';
     drawCover(cx, src, 0, 0, c.width, c.height, c.width, c.height);
   });
-  $('filterOpts').classList.toggle('off', !state.filter.on);
-  renderSeg($('presetSeg'), Object.entries(PRESETS).map(([k, v]) => ({ value: k, label: v.label })), state.filter.preset, key => {
-    state.filter.preset = key;
-    state.filter.grain = PRESETS[key].grain;
-    $('grain').value = state.filter.grain;
+  $('filterOpts').classList.toggle('off', kind === 'none');
+  $('filterBlurb').textContent = kind === 'none'
+    ? 'Pick a look: Film for warm colour, B/W for black and white. Drag the line on the photo to compare.'
+    : FILTER_KINDS[kind].blurb + ' Drag the line on the photo to compare.';
+  const looks = FILTER_KINDS[kind === 'none' ? 'film' : kind].presets;
+  renderSeg($('presetSeg'), looks.map(k => ({ value: k, label: PRESETS[k].label })), presetKey(), key => {
+    state.filter.preset[state.filter.kind] = key;
+    setGrain(PRESETS[key].grain);
     filterChanged();
   });
   $('strengthOut').textContent = Math.round(state.filter.strength * 100) + '%';
   $('grainOut').textContent = state.filter.grain.toFixed(1);
 }
+function setGrain(v) { state.filter.grain = v; $('grain').value = v; }
 cards.forEach(card => card.addEventListener('click', () => {
-  state.filter.on = card.dataset.on === '1';
+  const k = card.dataset.kind;
+  if (k === state.filter.kind) return;
+  state.filter.kind = k;
+  // Only the filter changes: order, frame shape, timing and tags stay as they are.
+  if (k !== 'none') setGrain(PRESETS[presetKey()].grain);
   filterChanged();
 }));
 let filterTimer;
@@ -556,7 +568,7 @@ function updateSummary() {
   $('perOut').textContent = state.perImage.toFixed(2).replace(/0$/, '') + 's';
   $('zoomOut').textContent = state.R.toFixed(1) + '×';
   $('summary').textContent = `${n} photos · ${d.toFixed(1)} s · ${state.size.W}×${state.size.H} · ${state.fps} fps · ` +
-    (filterActive() ? `film ${PRESETS[state.filter.preset].label.toLowerCase()} ${Math.round(state.filter.strength * 100)}%` : 'no filter');
+    (filterActive() ? `${filterLabel().toLowerCase()} ${Math.round(state.filter.strength * 100)}%` : 'no filter');
 }
 function settingChanged() {
   stopPlayer(); invalidate();

@@ -13,10 +13,31 @@ const GOLD200 = {
   b: [[0, 0], [24, -5.5], [48, -10], [72, -9.5], [96, -8], [120, -9],
       [144, -9.5], [168, -4.5], [192, -5], [216, -4], [240, -3.5], [255, -3]],
 };
+// ---------------------------------------------------------------- black and white
+// Modelled on a neutral film-scan reference (BW_filter.jpg): R = G = B exactly, blacks
+// lifted to a matte floor rather than crushed, highlights rolled off below 255, fine grain.
+//   mix   - channel weights for the grey (a little extra red darkens skies and lifts skin)
+//   curve - smooth monotone tone curve (input, output); the end points set the black floor
+//           and white ceiling, and the slopes keep shadow and highlight detail
+//   local - midtone local contrast, separating tones without clipping either end
+const BW = { kind: 'bw', halation: 0 };
 export const PRESETS = {
-  'gold200-light':  { ...GOLD200, scale: 0.65, grain: 0.6, halation: 0.6, label: 'Light' },
-  'gold200':        { ...GOLD200, scale: 1.0,  grain: 1.2, halation: 1.0, label: 'Gold 200' },
-  'gold200-strong': { ...GOLD200, scale: 2.0,  grain: 1.8, halation: 1.3, label: 'Strong' },
+  'gold200-light':  { ...GOLD200, kind: 'film', scale: 0.65, grain: 0.6, halation: 0.6, label: 'Light' },
+  'gold200':        { ...GOLD200, kind: 'film', scale: 1.0,  grain: 1.2, halation: 1.0, label: 'Gold 200' },
+  'gold200-strong': { ...GOLD200, kind: 'film', scale: 2.0,  grain: 1.8, halation: 1.3, label: 'Strong' },
+  'bw-soft':     { ...BW, label: 'Soft',     mix: [0.30, 0.59, 0.11], local: 0.18, grain: 1.0,
+                   curve: [[0, 40], [64, 80], [128, 131], [192, 199], [255, 247]] },
+  'bw':          { ...BW, label: 'Classic',  mix: [0.33, 0.56, 0.11], local: 0.28, grain: 0.9,
+                   curve: [[0, 20], [64, 64], [128, 131], [192, 206], [255, 250]] },
+  'bw-contrast': { ...BW, label: 'Contrast', mix: [0.40, 0.50, 0.10], local: 0.38, grain: 1.2,
+                   curve: [[0, 8], [64, 50], [128, 128], [192, 213], [255, 252]] },
+};
+/** Filter families shown as cards; each lists its looks in order, the first is the default. */
+export const FILTER_KINDS = {
+  film: { label: 'Film', presets: ['gold200-light', 'gold200', 'gold200-strong'], default: 'gold200',
+          blurb: 'Film look decoded from Kodak Gold 200 scans: warm shadows, cooler mids, a soft glow around highlights.' },
+  bw:   { label: 'B/W', presets: ['bw-soft', 'bw', 'bw-contrast'], default: 'bw',
+          blurb: 'Neutral black and white: tones separated in the midtones, matte blacks and soft highlights so detail survives at both ends.' },
 };
 
 function interp(x, pts) {
@@ -37,6 +58,53 @@ function buildLUTs(preset, strength) {
     for (let x = 0; x < 256; x++) lut[x] = Math.round(x + k * interp(x, preset[ch]));
     return lut;
   });
+}
+
+/** Monotone cubic (Fritsch-Carlson) through the points, sampled to a 256-entry LUT. */
+function smoothLUT(pts) {
+  const n = pts.length, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const d = [], m = new Array(n);
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  const lut = new Float32Array(256);
+  for (let x = 0, k = 0; x < 256; x++) {
+    while (k < n - 2 && x > xs[k + 1]) k++;
+    const hk = xs[k + 1] - xs[k], t = (x - xs[k]) / hk, t2 = t * t, t3 = t2 * t;
+    lut[x] = (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * hk * m[k]
+           + (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * hk * m[k + 1];
+  }
+  return lut;
+}
+
+/**
+ * Black and white. strength 1 = the look as designed; below 1 it blends back toward the
+ * colour photo, above 1 it pushes the curve and local contrast further.
+ */
+function gradeBW(d, w, h, preset, strength, frameWidth) {
+  const [wr, wg, wb] = preset.mix, curve = smoothLUT(preset.curve);
+  const n = w * h, y = new Float32Array(n);
+  for (let i = 0, p = 0; p < n; i += 4, p++) y[p] = wr * d[i] + wg * d[i + 1] + wb * d[i + 2];
+  // Local contrast: unsharp mask with a wide radius, weighted toward the midtones so the
+  // brightest and darkest areas keep their detail instead of clipping.
+  const amt = preset.local * strength;
+  const base = amt > 0 ? blurFloat(y, w, h, Math.max(2, 24 * w / frameWidth)) : null;
+  const mono = Math.min(1, strength);
+  for (let i = 0, p = 0; p < n; i += 4, p++) {
+    let v = y[p];
+    if (base) { const t = v / 255, mid = 1 - (2 * t - 1) ** 2; v += amt * mid * (v - base[p]); }
+    v = v < 0 ? 0 : v > 255 ? 255 : v;
+    const c = curve[v | 0] + (curve[Math.min(255, (v | 0) + 1)] - curve[v | 0]) * (v - (v | 0));
+    const g = y[p] + strength * (c - y[p]);           // strength scales the tonal shaping
+    d[i]     = d[i]     + mono * (g - d[i]);
+    d[i + 1] = d[i + 1] + mono * (g - d[i + 1]);
+    d[i + 2] = d[i + 2] + mono * (g - d[i + 2]);
+  }
 }
 
 // Three box passes approximate a gaussian of the given sigma.
@@ -70,7 +138,7 @@ function boxV(src, dst, w, h, r) {
   }
 }
 
-/** Returns a canvas holding `source` downscaled to maxSide and graded (curves + halation). */
+/** Returns a canvas holding `source` downscaled to maxSide and graded (film: curves + halation; B/W: gradeBW). */
 export function gradeImage(source, { presetKey, strength, maxSide, frameWidth }) {
   const k = Math.min(1, maxSide / Math.max(source.width, source.height));
   const w = Math.max(1, Math.round(source.width * k)), h = Math.max(1, Math.round(source.height * k));
@@ -83,6 +151,11 @@ export function gradeImage(source, { presetKey, strength, maxSide, frameWidth })
   if (!preset || strength <= 0) return cv;
 
   const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  if (preset.kind === 'bw') {
+    gradeBW(d, w, h, preset, strength, frameWidth);
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  }
   const [lr, lg, lb] = buildLUTs(preset, strength);
   const amt = preset.halation * strength;
   const core = amt > 0 ? new Float32Array(w * h) : null;

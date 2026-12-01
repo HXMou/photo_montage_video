@@ -257,7 +257,7 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
 .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .btn-grid .btn:first-child { grid-column: 1 / -1; }
 
-.filter-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.filter-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .filter-card {
   border: 0; padding: 6px; border-radius: 12px; cursor: pointer;
   background: rgba(255, 255, 255, .12); display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 13.5px; color: #fff;
