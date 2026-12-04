@@ -13,6 +13,19 @@ const GOLD200 = {
   b: [[0, 0], [24, -5.5], [48, -10], [72, -9.5], [96, -8], [120, -9],
       [144, -9.5], [168, -4.5], [192, -5], [216, -4], [240, -3.5], [255, -3]],
 };
+// Two colour layers stacked on top of the Gold 200 curves, in this order:
+// 1. VIVID - an approximation of the iPhone "Vivid" filter. Apple doesn't publish its
+//    settings; it reads as a moderate S-curve contrast boost plus richer colour, so it is
+//    modelled as exactly that.
+// 2. FINISH - the user's slider recipe, iPhone-Photos style (-100..100 each). "Vividness"
+//    has no Photos slider of that name; it is read as the amount of the Vivid layer
+//    (+10 = Vivid at 110%).
+const VIVID = { contrast: 0.28, saturation: 0.10 };
+const FINISH = {
+  exposure: 10, vividness: 10, highlights: -20, shadows: 8, contrast: -15,
+  brightness: 12, blacks: -6, saturation: 15, vibrance: -10, temperature: -20,
+};
+
 // ---------------------------------------------------------------- black and white
 // Modelled on a neutral film-scan reference (BW_filter.jpg): R = G = B exactly, blacks
 // lifted to a matte floor rather than crushed, highlights rolled off below 255, fine grain.
@@ -35,7 +48,7 @@ export const PRESETS = {
 /** Filter families shown as cards; each lists its looks in order, the first is the default. */
 export const FILTER_KINDS = {
   film: { label: 'Film', presets: ['gold200-light', 'gold200', 'gold200-strong'], default: 'gold200',
-          blurb: 'Film look decoded from Kodak Gold 200 scans: warm shadows, cooler mids, a soft glow around highlights.' },
+          blurb: 'Film look decoded from Kodak Gold 200 scans (warm shadows, cooler mids, a soft glow around highlights), with a Vivid colour boost and a bright, soft finish on top.' },
   bw:   { label: 'B/W', presets: ['bw-soft', 'bw', 'bw-contrast'], default: 'bw',
           blurb: 'Neutral black and white: tones separated in the midtones, matte blacks and soft highlights so detail survives at both ends.' },
 };
@@ -138,7 +151,56 @@ function boxV(src, dst, w, h, r) {
   }
 }
 
-/** Returns a canvas holding `source` downscaled to maxSide and graded (film: curves + halation; B/W: gradeBW). */
+// ---------------------------------------------------------------- vivid + finish layers
+const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const sCurve = (L, k) => L + k * (L * L * (3 - 2 * L) - L);   // k > 0 adds contrast, k < 0 flattens; 0 and 1 stay put
+const toLin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toSRGB = v => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+
+/** Tone curve (0..1 -> 0..1) of the Vivid layer, as a 1024-entry table. */
+function vividTone(amount) {
+  const t = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) t[i] = sCurve(i / 1023, VIVID.contrast * amount);
+  return t;
+}
+/** Tone curve of the finish layer: exposure, brightness, highlights, shadows, contrast, blacks. */
+function finishTone(f, k) {
+  const t = new Float32Array(1024);
+  const gain = 2 ** (f.exposure / 100 * k);                 // +100 = one stop
+  const gamma = 1 / (1 + 0.4 * f.brightness / 100 * k);     // midtone lift, ends fixed
+  for (let i = 0; i < 1024; i++) {
+    let L = toSRGB(Math.min(1, toLin(i / 1023) * gain));
+    L = L ** gamma;
+    L += 0.25 * f.highlights / 100 * k * smooth01(0.5, 0.88, L) * (1 - smooth01(0.88, 1, L)); // pure white stays white
+    L += 0.25 * f.shadows / 100 * k * (1 - smooth01(0.05, 0.55, L)) * smooth01(0, 0.08, L);
+    L = sCurve(Math.min(1, Math.max(0, L)), 1.5 * f.contrast / 100 * k);
+    L += 0.15 * f.blacks / 100 * k * (1 - smooth01(0, 0.25, L));
+    t[i] = Math.min(1, Math.max(0, L));
+  }
+  return t;
+}
+/** Per-channel colour temperature as 256-entry tables (gains in linear light; negative = cooler). */
+function temperatureLUTs(temp, k) {
+  const c = 0.12 * temp / 100 * k, gains = [1 + c, 1, 1 - c];
+  return gains.map(g => {
+    const lut = new Uint8ClampedArray(256);
+    for (let x = 0; x < 256; x++) lut[x] = Math.round(255 * toSRGB(Math.min(1, toLin(x / 255) * g)));
+    return lut;
+  });
+}
+/** Applies a tone table to each channel (like an RGB curve in Photos), then saturation /
+ *  vibrance around the pixel's luma. One pixel as 0..1 floats, changed in place. */
+function toneSat(px, table, sat, vib) {
+  const at = v => table[Math.round(Math.min(1, Math.max(0, v)) * 1023)];
+  const R = at(px[0]), G = at(px[1]), B = at(px[2]);
+  const L = 0.299 * R + 0.587 * G + 0.114 * B;
+  const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+  const chroma = mx > 1e-4 ? (mx - mn) / mx : 0;              // 0 grey .. 1 fully saturated
+  const s = 1 + sat + vib * (1 - chroma);                     // vibrance acts most on muted colours
+  px[0] = L + (R - L) * s; px[1] = L + (G - L) * s; px[2] = L + (B - L) * s;
+}
+
+/** Returns a canvas holding `source` downscaled to maxSide and graded (film: curves + Vivid + finish + halation; B/W: gradeBW). */
 export function gradeImage(source, { presetKey, strength, maxSide, frameWidth }) {
   const k = Math.min(1, maxSide / Math.max(source.width, source.height));
   const w = Math.max(1, Math.round(source.width * k)), h = Math.max(1, Math.round(source.height * k));
@@ -159,13 +221,24 @@ export function gradeImage(source, { presetKey, strength, maxSide, frameWidth })
   const [lr, lg, lb] = buildLUTs(preset, strength);
   const amt = preset.halation * strength;
   const core = amt > 0 ? new Float32Array(w * h) : null;
+  // Layers on top of the film curves follow the strength slider, not the Light/Strong choice.
+  const vAmt = strength * (1 + FINISH.vividness / 100);
+  const vTone = vividTone(vAmt), vSat = VIVID.saturation * vAmt;
+  const fTone = finishTone(FINISH, strength);
+  // +100 saturation = +60 % colour, like the Photos slider's gentle range.
+  const fSat = 0.6 * FINISH.saturation / 100 * strength, fVib = 0.6 * FINISH.vibrance / 100 * strength;
+  const [tr, tg, tb] = temperatureLUTs(FINISH.temperature, strength);
+  const px = [0, 0, 0], to8 = v => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
   for (let i = 0, p = 0; i < d.length; i += 4, p++) {
     const r = lr[d[i]], g = lg[d[i + 1]], b = lb[d[i + 2]];
-    d[i] = r; d[i + 1] = g; d[i + 2] = b;
-    if (core) {
+    if (core) {   // glow source: the film-graded highlights
       const l = 0.299 * r + 0.587 * g + 0.114 * b;
       core[p] = Math.min(1, Math.max(0, (l - 240) / 15));
     }
+    px[0] = r / 255; px[1] = g / 255; px[2] = b / 255;
+    toneSat(px, vTone, vSat, 0);                  // 1. Vivid
+    toneSat(px, fTone, fSat, fVib);               // 2. finish
+    d[i] = tr[to8(px[0])]; d[i + 1] = tg[to8(px[1])]; d[i + 2] = tb[to8(px[2])];
   }
   if (core) {
     // Warm glow that spills outward from blown highlights, never onto the core.

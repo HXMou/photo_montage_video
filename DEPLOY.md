@@ -32,9 +32,9 @@ deploy.
 
 ```
 public/
-  index.html  favicon.svg
+  index.html  guide.html  favicon.svg
   css/styles.css
-  js/app.js  js/engine.js
+  js/app.js  js/engine.js  js/guide.js
   vendor/mp4-muxer.mjs  vendor/sortable.esm.js  vendor/LICENSES.md
 ```
 
@@ -126,6 +126,11 @@ Run each part against https://photo-montage-video.pages.dev.
 - [ ] Cancel an export partway; Start over; export again
 - [ ] Footer "Buy me a coffee ☕" opens https://buymeacoffee.com/moumou in a new tab; it never covers controls, and the tool works without it
 - [ ] After export, "Share it with your friends" shows the production link; **Copy link** shows "Link copied!" and pastes `https://photo-montage-video.pages.dev/`
+
+- [ ] Home: header (Home, How it works, FAQ), landing card (eyebrow, headline, explanation, four badges, **Select your images**), footer (How it works, FAQ, privacy note, coffee link); no Privacy link anywhere
+- [ ] Header and footer **How it works** / **FAQ** open `guide.html` at that section (on Pages the URL may show as `/guide`); **← Go back** stays top-left while scrolling and returns home
+- [ ] With photos loaded and a step in progress, footer **FAQ** opens the guide over the editor; **← Go back** (or Esc) returns to the same photos, step, tags and look
+- [ ] The header hides once photos are added; the editor still fills one screen on desktop
 
 ### B. Mobile emulation (Chrome DevTools device toolbar: iPhone 14, Pixel 7, 320 px width)
 - [ ] No horizontal scroll; header, stage, strip and steps stack in order

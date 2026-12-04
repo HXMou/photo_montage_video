@@ -17,12 +17,19 @@ python3 -m http.server 8000 -d public
 
 Live at **https://photo-montage-video.pages.dev**. It's a plain static site with no build step, hosted on Cloudflare Pages (framework None, no build command, output `public`), and every push to `main` redeploys it. See [DEPLOY.md](DEPLOY.md) for the verification record and the post-deployment test plan.
 
+## Pages
+
+- **`index.html`** (home): a header (brand, Home, How it works, FAQ), the landing card ("Infinite zoom montage", the headline, a one-line explanation, the Free / No sign-up / No watermark / Nothing uploaded badges and **Select your images**), and a footer with the How it works and FAQ links, the privacy note and the Buy Me a Coffee link. The landing becomes the editor once photos are added; the header hides then, since the editor's own top bar carries the brand.
+- **`guide.html`**: a sticky **← Go back** button, *How it works* (five steps and what you get), and the FAQ (`<details>`), with the same header and footer.
+
+While photos are loaded, the How it works / FAQ links don't leave the page: `app.js` opens `guide.html?embed` in a full-screen sheet over the editor, and **Go back**, Home, *Make your montage* or Esc close it, so the work in progress is untouched. Opened on its own, **Go back** returns to the previous page on this site, or to the home page otherwise (`js/guide.js`).
+
 ## Flow
 
 1. **Select images.** Use the button or drop files anywhere on the page.
 2. **Arrange order.** Drag the thumbnails in the filmstrip. *Random order* shuffles the sequence; turning it off brings back your own order. You can also pick the frame shape (6:5, 4:5, 1:1, 9:16).
 3. **Add position anchor.** Click or drag on a photo to place the tag. The previous photo zooms out and disappears into that spot. Arrow keys nudge the tag (Shift moves it further). *Play this transition* previews that one second.
-4. **Apply filter.** Choose Original, Film (Kodak Gold 200 decode, in Light, Gold 200 or Strong) or B/W (neutral black and white with matte blacks and soft highlights, in Soft, Classic or Contrast). Drag the split line on the photo to compare before and after. Switching filters keeps your order, frame shape, timing and tags.
+4. **Apply filter.** Choose Original, Film (Kodak Gold 200 decode, in Light, Gold 200 or Strong, with an iPhone-Vivid-style colour boost and a finish layer on top; see `VIVID` and `FINISH` in `engine.js`) or B/W (neutral black and white with matte blacks and soft highlights, in Soft, Classic or Contrast). Drag the split line on the photo to compare before and after. Switching filters keeps your order, frame shape, timing and tags.
 5. **Make the video.** Preview it with the player. Seconds per photo, zoom depth and loop can be adjusted. *Export MP4* encodes with WebCodecs (H.264, 30 fps).
 
 ## Files

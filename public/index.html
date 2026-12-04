@@ -13,6 +13,16 @@
 </head>
 <body>
 
+<!-- ============================================================ header -->
+<header class="site-nav">
+  <a class="brand" href="./" aria-label="Zoom Montage, home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Zoom Montage</a>
+  <nav aria-label="Main">
+    <a href="./" aria-current="page">Home</a>
+    <a href="guide.html#how">How it works</a>
+    <a href="guide.html#faq">FAQ</a>
+  </nav>
+</header>
+
 <!-- ============================================================ landing -->
 <section id="landing" class="landing">
   <div class="tunnel" aria-hidden="true">
@@ -27,8 +37,10 @@
     <p class="eyebrow">Infinite zoom montage</p>
     <h1>Every photo, tucked<br>inside the next.</h1>
     <p class="lede">Pick a handful of photos. Each one shrinks into a spot you choose on the
-      next, over and over, as one continuous zoom-out. Everything runs in your browser;
-      nothing is uploaded.</p>
+      next, over and over, as one continuous zoom-out.</p>
+    <ul class="badges" aria-label="What to expect">
+      <li>Free</li><li>No sign-up</li><li>No watermark</li><li>Nothing uploaded</li>
+    </ul>
     <button id="pickBtn" class="btn btn-pink btn-xl" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5" /><circle cx="15.5" cy="9" r="1.5" /></svg>
       Select your images
@@ -196,9 +208,21 @@
 </section>
 
 <footer class="site-footer">
+  <nav aria-label="Footer">
+    <a href="guide.html#how">How it works</a>
+    <a href="guide.html#faq">FAQ</a>
+  </nav>
+  <p class="privacy">Privacy: your photos and videos never leave your device.
+    The site has no accounts or analytics and sets no cookies.</p>
   <p>This tool is free to use without limitation. If you like it,
     <a href="https://buymeacoffee.com/moumou" target="_blank" rel="noopener noreferrer external">Buy me a coffee ☕<span class="sr-only"> (opens in a new tab)</span></a></p>
+  <p class="copyright">© 2026 Zoom Montage</p>
 </footer>
+
+<!-- How it works / FAQ shown over the editor, so the work in progress stays put -->
+<div class="guide-sheet" id="guideSheet" role="dialog" aria-modal="true" aria-label="How it works and FAQ" hidden>
+  <iframe id="guideFrame" title="How it works and FAQ"></iframe>
+</div>
 
 <div class="overlay" id="busy" hidden><div class="busy-card"><div class="spinner"></div><p id="busyText">Loading…</p></div></div>
 <div class="drop-veil" id="dropVeil" hidden><p>Drop photos to add them</p></div>

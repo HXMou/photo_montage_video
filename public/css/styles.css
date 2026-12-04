@@ -57,6 +57,22 @@ button { font: inherit; color: inherit; }
 .btn-xl svg circle { fill: currentColor; stroke: none; }
 .btn-block { width: 100%; }
 
+/* ---------------------------------------------------------------- header */
+.site-nav {
+  flex: none; position: relative; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 14px 24px; border-bottom: 1px solid var(--line);
+}
+/* The editor has its own top bar with the brand, so the header shows only on the landing view. */
+body:has(.editor:not([hidden])) .site-nav { display: none; }
+a.brand { text-decoration: none; white-space: nowrap; }
+.site-nav nav { display: flex; gap: 4px 18px; flex-wrap: wrap; justify-content: flex-end; }
+.site-nav nav a, .site-footer nav a {
+  color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; padding: 4px 0; white-space: nowrap;
+}
+.site-nav nav a:hover, .site-footer nav a:hover { color: var(--green-ink); }
+.site-nav a:focus-visible, summary:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; border-radius: 4px; }
+
 /* ---------------------------------------------------------------- landing */
 .landing {
   position: relative; flex: 1 0 auto; overflow: hidden;
@@ -101,6 +117,15 @@ button { font: inherit; color: inherit; }
   line-height: 1.05; letter-spacing: -.02em; margin: 0 0 16px; color: var(--green-ink);
 }
 .lede { margin: 0 auto 28px; max-width: 44ch; color: #4c5646; font-size: 16px; }
+.badges {
+  list-style: none; margin: -12px 0 24px; padding: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px;
+}
+.badges li {
+  font-size: 13px; font-weight: 600; color: var(--green-ink); white-space: nowrap;
+  background: var(--green-soft); border-radius: 999px; padding: 4px 11px;
+}
+.badges li::before { content: "✓"; color: var(--green); margin-right: 5px; font-weight: 700; }
 .hint { margin: 16px 0 0; color: var(--muted); font-size: 13.5px; }
 
 /* ---------------------------------------------------------------- editor shell */
@@ -346,15 +371,81 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
   border-top: 1px solid var(--line); text-align: center;
   font-size: 12.5px; line-height: 1.5; color: var(--muted);
 }
-.site-footer p { margin: 0; text-wrap: balance; }
-.site-footer a {
+.site-footer { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.site-footer p { margin: 0; max-width: 62ch; text-wrap: balance; }
+.site-footer nav { display: flex; gap: 2px 18px; flex-wrap: wrap; justify-content: center; }
+.site-footer nav a { font-size: 13px; }
+.site-footer nav a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 4px; }
+.site-footer p a {
   color: var(--green-ink); font-weight: 600; text-decoration: underline;
   text-decoration-color: var(--line); text-underline-offset: 3px; white-space: nowrap;
   display: inline-block; padding: 4px 2px; /* bigger tap target */
 }
-.site-footer a:hover { text-decoration-color: var(--pink); }
-.site-footer a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 4px; }
+.site-footer p a:hover { text-decoration-color: var(--pink); }
+.site-footer p a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- guide page (How it works + FAQ) */
+.guide { flex: 1 0 auto; width: 100%; max-width: 760px; margin: 0 auto; padding: 40px 24px 56px; }
+.guide section + section { margin-top: 48px; }
+.guide section { scroll-margin-top: 64px; }
+.guide h1, .guide h2 {
+  font-family: var(--display); font-weight: 700; letter-spacing: -.01em;
+  color: var(--green-ink); margin: 0 0 14px;
+}
+.guide h1 { font-size: clamp(28px, 5vw, 36px); }
+.guide h2 { font-size: 26px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.steps li {
+  display: flex; align-items: baseline; gap: 14px; padding: 16px 18px;
+  background: var(--paper); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: 600;
+}
+.step-no { font-family: var(--display); font-size: 22px; font-weight: 700; color: var(--pink); line-height: 1; min-width: 1.6em; flex: none; }
+.guide-cta { margin-top: 24px; text-decoration: none; }
+/* Stays in the top-left while reading, even when the page opens at the FAQ. */
+.back-bar {
+  position: sticky; top: 0; z-index: 3; margin: -12px -8px 14px; padding: 10px 8px;
+  background: color-mix(in srgb, var(--cream) 92%, transparent);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.back-link {
+  display: inline-flex; align-items: center; gap: 6px; background: var(--paper); padding: 6px 12px 6px 8px;
+  color: var(--green-ink); font-weight: 600; font-size: 14px; text-decoration: none;
+  border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--line);
+}
+.back-link:hover { background: var(--green-soft); }
+.back-link:focus-visible, .guide-cta:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
+.guide-lede { margin: 0 0 20px; color: #3e4838; font-size: 16px; line-height: 1.6; }
+.steps h3 { margin: 0 0 4px; font-size: 16px; color: var(--green-ink); }
+.steps p { margin: 0; font-weight: 400; color: #3e4838; line-height: 1.55; }
+.outcome { margin-top: 28px; padding: 18px 20px; border-radius: var(--radius); background: var(--green-soft); }
+.outcome h2 { font-size: 20px; margin-bottom: 6px; }
+.outcome p { margin: 0; color: #2f3a2a; line-height: 1.6; }
+/* Shown inside the sheet over the editor: the sheet is the frame, so no header. */
+.embedded .site-nav { display: none; }
+.embedded .guide { padding-top: 20px; }
+
+/* ---------------------------------------------------------------- guide sheet (home page, while editing) */
+.guide-sheet {
+  position: fixed; inset: 0; z-index: 80; background: var(--cream);
+  display: flex;
+}
+.guide-sheet iframe { flex: 1; width: 100%; height: 100%; border: 0; display: block; }
+body.sheet-open { overflow: hidden; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq details:first-of-type { border-top: 1px solid var(--line); }
+.faq summary {
+  list-style: none; cursor: pointer; padding: 14px 32px 14px 2px; position: relative;
+  font-weight: 700; color: var(--green-ink);
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after {
+  content: "+"; position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  font-size: 22px; font-weight: 400; color: var(--green); transition: transform .15s;
+}
+.faq details[open] summary::after { transform: translateY(-50%) rotate(45deg); }
+.faq details p { margin: 0 0 16px; padding-right: 28px; color: #3e4838; }
 
 /* ---------------------------------------------------------------- responsive */
 @media (min-width: 961px) {
@@ -369,6 +460,10 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
   .stage-area { min-height: 0; height: 56vh; padding: 12px; }
   .topbar { padding: 12px 16px; }
 }
+@media (max-width: 400px) {
+  .brand { font-size: 16px; }
+  .site-nav nav { gap: 2px 10px; }
+}
 @media (max-width: 520px) {
   .landing-card { padding: 32px 20px 24px; }
   .topbar-actions .muted { display: none; }
@@ -376,6 +471,13 @@ input[type=range] { width: 100%; accent-color: var(--pink); }
   .brand { font-size: 17px; white-space: nowrap; gap: 8px; }
   .topbar-actions { flex-wrap: nowrap; gap: 6px; margin-left: auto; }
   .topbar-actions .btn { font-size: 13px; padding: 7px 10px; white-space: nowrap; }
+  .site-nav { padding: 10px 16px; }
+  .site-nav nav { gap: 2px 12px; }
+  .site-nav nav a { font-size: 13px; }
+  .badges { margin: -10px 0 20px; display: grid; grid-template-columns: repeat(2, auto); justify-content: center; }
+  .badges li { font-size: 12.5px; padding: 3px 9px; }
+  .guide { padding: 28px 16px 44px; }
+  .steps li { gap: 12px; padding: 14px; }
   .thumb, .add-tile { height: 68px; }
   .add-tile { width: 68px; }
 }

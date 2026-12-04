@@ -745,8 +745,37 @@ window.addEventListener('drop', e => {
   addFiles(e.dataTransfer.files);
 });
 
+// How it works / FAQ while editing: open the guide in a sheet over the editor
+// instead of leaving the page, so photos, order, tags and the look all stay put.
+let guideReturnFocus = null;
+function openGuide(hash) {
+  guideReturnFocus = document.activeElement;
+  const frame = $('guideFrame');
+  frame.src = 'guide.html?embed' + (hash || '');
+  $('guideSheet').hidden = false;
+  document.body.classList.add('sheet-open');
+  frame.addEventListener('load', () => frame.focus(), { once: true });
+}
+function closeGuide() {
+  if ($('guideSheet').hidden) return;
+  $('guideSheet').hidden = true;
+  document.body.classList.remove('sheet-open');
+  $('guideFrame').src = 'about:blank';
+  guideReturnFocus?.focus?.();
+}
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[href^="guide.html"]');
+  if (!link || $('editor').hidden || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openGuide(new URL(link.href).hash);
+});
+window.addEventListener('message', e => {
+  if (e.origin === location.origin && e.data?.type === 'zm-guide-close') closeGuide();
+});
+
 document.addEventListener('keydown', e => {
-  if ($('editor').hidden || e.target.closest('input, textarea, select, .tag-layer')) return;
+  if (!$('guideSheet').hidden) { if (e.key === 'Escape') closeGuide(); return; }
+  if ($('editor').hidden ||e.target.closest('input, textarea, select, .tag-layer')) return;
   if (e.key === 'ArrowLeft') selectOffset(-1);
   else if (e.key === 'ArrowRight') selectOffset(1);
   else if (e.key === ' ' && state.step === 3 && !e.target.closest('button')) { e.preventDefault(); togglePlay(); }
