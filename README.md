@@ -20,9 +20,14 @@ Live at **https://photo-montage-video.pages.dev**. It's a plain static site with
 ## Pages
 
 - **`index.html`** (home): a header (brand, Home, How it works, FAQ), the landing card ("Infinite zoom montage", the headline, a one-line explanation, the Free / No sign-up / No watermark / Nothing uploaded badges and **Select your images**), and a footer with the How it works and FAQ links, the privacy note and the Buy Me a Coffee link. The landing becomes the editor once photos are added; the header hides then, since the editor's own top bar carries the brand.
+- **`stats.html`**: developer-only usage numbers (not linked, `noindex`).
 - **`guide.html`**: a sticky **← Go back** button, *How it works* (five steps and what you get), and the FAQ (`<details>`), with the same header and footer.
 
 While photos are loaded, the How it works / FAQ links don't leave the page: `app.js` opens `guide.html?embed` in a full-screen sheet over the editor, and **Go back**, Home, *Make your montage* or Esc close it, so the work in progress is untouched. Opened on its own, **Go back** returns to the previous page on this site, or to the home page otherwise (`js/guide.js`).
+
+## Usage metrics
+
+Anonymous daily counts of generations, first downloads per video, share-sheet invocations and link copies, stored in Cloudflare D1 through two Pages Functions (`functions/api/`). No cookies, personal data or ad trackers; failures never affect the app. Developer view at `/stats` (needs the `STATS_TOKEN` secret). Setup, free-tier limits and limitations: [DEPLOY.md → Usage metrics](DEPLOY.md#usage-metrics).
 
 ## Flow
 

@@ -481,3 +481,15 @@ body.sheet-open { overflow: hidden; }
   .thumb, .add-tile { height: 68px; }
   .add-tile { width: 68px; }
 }
+
+/* ---------------------------------------------------------------- developer stats page */
+.stats h2 { margin-top: 28px; }
+.stats-auth { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.stats-auth input, .stats-auth select {
+  font: inherit; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper);
+}
+.stats-auth input { flex: 1 1 220px; }
+.stats-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stats-table th, .stats-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+.stats-table th:first-child { text-align: left; }
+.stats-table thead th { color: var(--muted); font-weight: 600; font-size: 13px; }

@@ -1,8 +1,10 @@
 # Deploying Zoom Montage
 
-A static site: plain HTML, CSS and ES modules in `public/`. No build step, no
-server code, no environment variables. Everything (decoding, grading,
-encoding) runs in the visitor's browser; nothing is uploaded.
+A static site: plain HTML, CSS and ES modules in `public/`, plus two small
+Pages Functions in `functions/api/` that keep anonymous usage counts in D1
+(see [Usage metrics](#usage-metrics)). No build step. Everything to do with
+photos and video (decoding, grading, encoding) runs in the visitor's browser;
+nothing is uploaded.
 
 ## Cloudflare Pages settings (Free plan)
 
@@ -17,14 +19,16 @@ to `main` rebuilds and redeploys it.
 | Root directory | *(default)* |
 | Build command | *(blank)* |
 | Build output directory | `public` |
-| Environment variables | none |
+| Bindings | D1 database `zoom-montage-metrics` as `DB` (Production) |
+| Variables and secrets | `STATS_TOKEN` (secret, Production) |
+| Runtime → Fail open / closed | **Fail open** |
 
 Unknown paths return `index.html` (the Pages default
 when there's no `404.html`), so files outside `public/` are never served.
 
-Stays inside the Free plan: static assets only, with no Pages Functions,
-`_worker.js`, KV, R2 or D1. Each file is under the 25 MiB limit and the whole
-site is about 270 KB. Assets are served with `cache-control: public,
+Stays inside the Free plan: static assets plus Functions on `/api/*` only
+(`public/_routes.json`), and one D1 database. No KV, R2 or `_worker.js`. Each
+file is under the 25 MiB limit and the whole site is about 280 KB. Assets are served with `cache-control: public,
 max-age=0, must-revalidate`, so visitors pick up new JS and CSS after each
 deploy.
 
@@ -32,15 +36,137 @@ deploy.
 
 ```
 public/
-  index.html  guide.html  favicon.svg
+  index.html  guide.html  stats.html  favicon.svg  _routes.json
   css/styles.css
-  js/app.js  js/engine.js  js/guide.js
+  js/app.js  js/engine.js  js/guide.js  js/metrics.js  js/stats.js
   vendor/mp4-muxer.mjs  vendor/sortable.esm.js  vendor/LICENSES.md
+functions/api/
+  event.js   POST /api/event  (record one event)
+  stats.js   GET  /api/stats  (developer only, needs STATS_TOKEN)
 ```
 
-`README.md`, `DEPLOY.md` and `Whiteboard.png` stay in the repo root and are
-not deployed. The only third-party request at runtime is Google Fonts; the
+`README.md`, `DEPLOY.md`, `schema/` and `Whiteboard.png` stay in the repo root
+and are not deployed as files. The only third-party request at runtime is Google Fonts; the
 page falls back to system fonts without it.
+
+## Usage metrics
+
+Four anonymous counters, per UTC day and all-time:
+
+| Metric | Counted when | Event id (dedup key) |
+|---|---|---|
+| `generation` | an export finishes and the video is shown | a new random id per result |
+| `download` | the **first** click on Download for that result (including the automatic download when the share sheet fails) | `dl-<result id>`, so repeat clicks and retries of the same result count once; a new export is a new result |
+| `share` | the system share sheet is invoked (**Save to Photos** / **Share or save…**), whether or not the user then completes it | a new random id per invocation |
+| `copy` | **Copy link** succeeds | a new random id per copy |
+
+### Why D1 + Pages Functions
+
+Evaluated on the Free plan (December 2026):
+
+- **D1 + Pages Functions (chosen):** a primary key on the event id gives exact
+  deduplication of retries; totals are permanent; one table read for the stats
+  view. Free, and fails safe (queries stop working; no charge) at the limits.
+- Workers Analytics Engine: no deduplication, sampled at high volume and limited
+  retention, so exact cumulative totals can't be guaranteed.
+- Workers KV: 1,000 writes/day on Free and no atomic increment, so concurrent
+  counts would be lost.
+- Cloudflare Web Analytics: page views and Web Vitals only, no custom events.
+- Durable Objects: would work, but is more moving parts than this needs.
+
+### How it works
+
+- `public/js/metrics.js` sends `{"type", "id"}` with `fetch` (`keepalive`,
+  no cookies) to `/api/event`. It's never awaited by the UI. At most 3 attempts
+  per event (now, ~1 s, ~4 s later), 5 s timeout each, retrying only on network
+  errors, 429 and 5xx; then the event is dropped. All errors are swallowed, so
+  analytics can't block or break generating, downloading or sharing. It's off
+  on `localhost` and non-HTTPS pages.
+- `functions/api/event.js` checks the type, the id format (`[A-Za-z0-9-]`,
+  16–64 chars), the body size (≤ 512 bytes) and that the `Origin` is the site
+  itself, then runs `INSERT OR IGNORE` into `events` with key `<type>:<id>`.
+  A trigger (`schema/metrics.sql`) adds 1 to `daily_counts(day, type)` only
+  when a row was really inserted, in the same statement. Replies 201 (counted),
+  200 (duplicate, already counted), 400/403/413 (rejected), 503 (storage down).
+- `functions/api/stats.js` returns the last N days (default 30, max 366) and
+  all-time totals from `daily_counts`, only with `Authorization: Bearer
+  <STATS_TOKEN>` (compared in constant time). Without the secret it stays closed.
+- Stored per event: type, random id, UTC day. Not stored or sent: IP address,
+  user agent, cookies, location, file names, photos or video. No advertising or
+  third-party trackers.
+
+### One-time setup (Cloudflare dashboard or Wrangler)
+
+1. Create the database: **Storage & Databases → D1 → Create**, name
+   `zoom-montage-metrics` (or `npx wrangler d1 create zoom-montage-metrics`).
+2. Create the tables: paste `schema/metrics.sql` into the database's
+   **Console** and run it (or `npx wrangler d1 execute zoom-montage-metrics
+   --remote --file=schema/metrics.sql`). Safe to re-run.
+3. Pages project → **Settings → Bindings → Add → D1 database**: variable name
+   `DB`, database `zoom-montage-metrics`, environment **Production**. (Leave
+   Preview unbound so preview deployments don't add to the counts; their
+   events get a 503 and are dropped.)
+4. **Settings → Variables and Secrets → Add**, type **Secret**, name
+   `STATS_TOKEN`, a random value of at least 16 characters (for example
+   `openssl rand -hex 24`). Keep it in your password manager.
+5. **Settings → Runtime → Fail open / closed**: choose **Fail open**.
+6. Redeploy (push, or **Deployments → Retry deployment**) so the binding and
+   secret take effect.
+
+Until steps 1–4 are done the site works normally; `/api/event` answers 503 and
+the browser drops the events after 3 tries.
+
+### Viewing the numbers (developer only)
+
+Open **https://photo-montage-video.pages.dev/stats** (not linked anywhere,
+`noindex`), paste `STATS_TOKEN`, choose a range, **Load**. It shows daily
+generations, downloads, share-sheet invocations and link copies (UTC days), and
+cumulative totals. The token is kept only in that tab's memory. From a terminal:
+
+```
+curl -H "Authorization: Bearer $STATS_TOKEN" "https://photo-montage-video.pages.dev/api/stats?days=30"
+```
+
+or query D1 directly: `SELECT * FROM daily_counts ORDER BY day DESC;`
+
+### Free-plan limits and when charges could happen
+
+| Resource (Workers Free plan) | Limit | Used per event |
+|---|---|---|
+| Functions requests (shared with all Workers on the account) | 100,000 / day, reset 00:00 UTC | 1 request (up to 3 with retries) |
+| D1 rows written | 100,000 / day | 2 (event row + daily count) |
+| D1 rows read | 5,000,000 / day | ~1; the stats view reads ≈ days × 4 rows |
+| D1 storage | 5 GB per account (500 MB per database) | ~60–100 bytes per event, kept forever |
+| Static asset requests | unlimited, free | not affected (`_routes.json` limits Functions to `/api/*`) |
+
+So about **50,000 events a day** fit (the D1 write limit binds first). Past a
+limit on the Free plan, nothing is billed: D1 queries fail until midnight UTC
+(events are dropped, the site keeps working), and with **Fail open** the site
+keeps serving even if the Functions request quota runs out.
+
+Charges are only possible if the account is moved to **Workers Paid**
+($5/month minimum, then usage beyond its included amounts), or other paid
+products are added. Staying on Free can't produce a bill from this feature.
+Cloudflare emails when a daily D1 limit is reached.
+
+### Limitations
+
+- **Counts can be inflated by hand.** Anyone can POST made-up events with
+  fresh ids (the `Origin` check stops other websites' pages, not scripts).
+  There's no rate limit; adding Cloudflare Rate Limiting or Turnstile would
+  be the next step if that matters.
+- **Counts can be a little low.** Ad blockers that block `/api/event`,
+  offline visitors, and events whose 3 attempts all fail are not counted.
+- A "download" is the first Download *click* per result; the browser may still
+  cancel or fail the save. Repeat downloads of the same video aren't counted.
+- A "share" is an invocation of the share sheet, including ones the user
+  closes without sharing.
+- A different tab, reload or new export is a new result, so re-exporting the
+  same photos counts as another generation.
+- Days are UTC, not local time.
+- The `events` table grows forever (about 1 GB per ~10 million events). If
+  that ever matters: `DELETE FROM events WHERE day < date('now','-30 day');`.
+  That doesn't change the totals, which live in `daily_counts`.
 
 ## Video pipeline
 
@@ -129,6 +255,8 @@ Run each part against https://photo-montage-video.pages.dev.
 
 - [ ] Home: header (Home, How it works, FAQ), landing card (eyebrow, headline, explanation, four badges, **Select your images**), footer (How it works, FAQ, privacy note, coffee link); no Privacy link anywhere
 - [ ] Header and footer **How it works** / **FAQ** open `guide.html` at that section (on Pages the URL may show as `/guide`); **← Go back** stays top-left while scrolling and returns home
+- [ ] Metrics: export a video, click Download twice, Copy link once; `/stats` shows +1 generation, +1 download, +1 link copy for today (UTC)
+- [ ] Metrics off: with the D1 binding removed (or offline), export, download and share still work and the console shows no uncaught errors
 - [ ] With photos loaded and a step in progress, footer **FAQ** opens the guide over the editor; **← Go back** (or Esc) returns to the same photos, step, tags and look
 - [ ] The header hides once photos are added; the editor still fills one screen on desktop
 

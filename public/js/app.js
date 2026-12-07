@@ -1,4 +1,5 @@
 import Sortable from '../vendor/sortable.esm.js';
+import { track, newId } from './metrics.js';
 import { PRESETS, FILTER_KINDS, gradeImage, addGrain, createMontage, exportVideo, extensionFor, insetRect, drawCover } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -588,6 +589,8 @@ document.querySelector('.player-track').addEventListener('click', e => {
 });
 
 let exportAbort = null, resultUrl = null, resultFile = null;
+// Usage counting: each finished video is its own result; only its first download counts.
+let resultId = null, resultDownloadCounted = false;
 
 // ---------------------------------------------------------------- saving on phones
 // iOS: a download goes to the Files app; the only way into Photos is the share sheet's
@@ -619,7 +622,9 @@ $('saveBtn').addEventListener('click', async () => {
   if (!resultFile) return;
   try {
     // Called straight from the tap, so the share sheet keeps the user gesture it needs.
-    await navigator.share({ files: [resultFile] });
+    const shown = navigator.share({ files: [resultFile] });
+    track('share');                       // the system share sheet was invoked
+    await shown;
   } catch (e) {
     if (e.name === 'AbortError') return; // user closed the share sheet
     console.warn('Share failed, falling back to download:', e);
@@ -652,7 +657,7 @@ async function copySiteUrl() {
   }
 }
 $('copyLinkBtn').addEventListener('click', async () => {
-  if (await copySiteUrl()) { setCopyStatus('Link copied!', true); return; }
+  if (await copySiteUrl()) { setCopyStatus('Link copied!', true); track('copy'); return; }
   selectShareUrl();
   setCopyStatus(IS_IOS || IS_ANDROID ? 'Couldn’t copy automatically. Press and hold the link to copy it.'
                                      : 'Couldn’t copy automatically. The link is selected: press Ctrl+C (⌘C on Mac).');
@@ -663,7 +668,7 @@ function clearResult() {
   const v = $('resultVideo');
   v.pause(); v.removeAttribute('src'); v.load();
   if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
-  resultFile = null; $('saveBtn').hidden = true; $('saveHint').hidden = true;
+  resultFile = null; resultId = null; $('saveBtn').hidden = true; $('saveHint').hidden = true;
   $('downloadLink').removeAttribute('href');
   setCopyStatus('');
   $('result').hidden = true;
@@ -706,6 +711,8 @@ $('exportBtn').addEventListener('click', async () => {
     $('result').hidden = false;
     $('resultVideo').play().catch(() => {});
     toast('Your video is ready.');
+    resultId = newId(); resultDownloadCounted = false;
+    track('generation', resultId);
   } catch (e) {
     if (e.name === 'AbortError') toast('Export cancelled.');
     else {
@@ -720,6 +727,12 @@ $('exportBtn').addEventListener('click', async () => {
   }
 });
 $('cancelBtn').addEventListener('click', () => exportAbort?.abort());
+// First download of each result only; the id ties retries and repeat clicks to that result.
+$('downloadLink').addEventListener('click', () => {
+  if (!resultId || resultDownloadCounted) return;
+  resultDownloadCounted = true;
+  track('download', 'dl-' + resultId);
+});
 
 // ---------------------------------------------------------------- global wiring
 $('pickBtn').onclick = () => $('fileInput').click();
